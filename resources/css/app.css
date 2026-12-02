@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+@import '../../vendor/livewire/flux/dist/flux.css';
+@import 'leaflet/dist/leaflet.css';
+
+@source '../views';
+@source '../../app';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+    /* Palet BRIEF (dari prototipe) */
+    --color-navy-50: #EEF2F8;
+    --color-navy-100: #DCE5F2;
+    --color-navy-200: #C9D3E3;
+    --color-navy-300: #9FB2CF;
+    --color-navy-500: #3B5A86;
+    --color-navy-700: #1A4272;
+    --color-navy-900: #0E2B4B;
+    --color-navy-950: #0A1F37;
+
+    --color-gold-50: #FBF3DC;
+    --color-gold-100: #F6E6B8;
+    --color-gold-200: #EED9A6;
+    --color-gold-500: #D19C2D;
+    --color-gold-700: #9A7012;
+    --color-gold-800: #7A5A00;
+
+    --color-green-50: #F3FAF6;
+    --color-green-100: #E3F2EA;
+    --color-green-200: #B9DCC8;
+    --color-green-600: #147346;
+    --color-green-800: #0B6242;
+
+    --color-red-50: #FDECEA;
+    --color-red-200: #E8A9A4;
+    --color-red-700: #B3261E;
+
+    --color-ink: #1A1F2B;
+    --color-muted: #5B6474;
+    --color-line: #E2E5EA;
+    --color-line-strong: #C3CBD8;
+    --color-surface: #F4F5F7;
+
+    --color-zinc-50: #fafafa;
+    --color-zinc-100: #f5f5f5;
+    --color-zinc-200: #e5e5e5;
+    --color-zinc-300: #d4d4d4;
+    --color-zinc-400: #a3a3a3;
+    --color-zinc-500: #737373;
+    --color-zinc-600: #525252;
+    --color-zinc-700: #404040;
+    --color-zinc-800: #262626;
+    --color-zinc-900: #171717;
+    --color-zinc-950: #0a0a0a;
+
+    --color-accent: var(--color-navy-900);
+    --color-accent-content: var(--color-navy-900);
+    --color-accent-foreground: var(--color-white);
+}
+
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-line, currentColor);
+    }
+    body { -webkit-tap-highlight-color: transparent; }
+}
+
+[data-flux-field]:not(ui-radio, ui-checkbox) {
+    @apply grid gap-2;
+}
+
+[data-flux-label] {
+    @apply !mb-0 !leading-tight;
+}
+
+input:focus[data-flux-control],
+textarea:focus[data-flux-control],
+select:focus[data-flux-control] {
+    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
+}
+
+/* Komponen BRIEF */
+@utility b-card { @apply bg-white border border-line rounded-2xl p-4 lg:p-5; }
+@utility b-h2 { @apply text-sm lg:text-base font-bold text-ink; }
+@utility b-sub { @apply text-xs lg:text-sm text-muted; }
+@utility b-kicker { @apply text-[11px] font-bold tracking-wider uppercase; }
+@utility b-input { @apply w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-navy-700/40 focus:border-navy-700; }
+@utility b-label { @apply block text-xs font-bold text-ink mb-1.5; }
+@utility b-btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-11 text-sm font-bold transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer; }
+@utility b-btn-primary { @apply b-btn bg-green-600 text-white hover:bg-green-800; }
+@utility b-btn-navy { @apply b-btn bg-navy-900 text-white hover:bg-navy-700; }
+@utility b-btn-gold { @apply b-btn bg-gold-500 text-navy-900 hover:brightness-95; }
+@utility b-btn-danger { @apply b-btn bg-red-700 text-white hover:brightness-95; }
+@utility b-btn-outline { @apply b-btn border border-line-strong bg-white text-navy-900 hover:bg-navy-50; }
+@utility b-btn-ghost { @apply b-btn text-navy-900 hover:bg-navy-50; }
+@utility b-chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap; }
+@utility b-pill { @apply inline-flex items-center rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer; }
+@utility b-pill-on { @apply bg-navy-900 border-navy-900 text-white; }
+@utility b-pill-off { @apply bg-white border-line-strong text-navy-900 hover:bg-navy-50; }
+@utility b-table { @apply w-full text-sm; }
+.b-table { @apply w-full text-sm; }
+.b-table th { @apply text-left text-[11px] font-bold uppercase tracking-wider text-muted px-3 py-2 border-b border-line bg-surface; }
+.b-table td { @apply px-3 py-2.5 border-b border-line align-top; }
+
+[x-cloak] { display: none !important; }
+.leaflet-container { font-family: inherit; z-index: 0; }

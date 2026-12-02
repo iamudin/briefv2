@@ -1,0 +1,210 @@
+<?php
+
+use App\Enums\Role;
+use App\Models\AuditLog;
+use App\Models\Jabatan;
+use App\Models\RiwayatJabatan;
+use App\Models\Unit;
+use App\Models\User;
+use Flux\Flux;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+use Livewire\WithPagination;
+
+new #[Title('Master Pegawai')] class extends Component {
+    use WithPagination;
+
+    #[Url]
+    public string $cari = '';
+    #[Url]
+    public string $unit = '';
+    #[Url]
+    public string $status = 'aktif';
+
+    public bool $sheet = false;
+    public ?int $editId = null;
+    public array $form = [];
+
+    public function updating($name): void
+    {
+        if (in_array($name, ['cari', 'unit', 'status'])) {
+            $this->resetPage();
+        }
+    }
+
+    #[Computed]
+    public function units()
+    {
+        return Unit::orderBy('urutan')->get();
+    }
+
+    #[Computed]
+    public function jabatans()
+    {
+        return Jabatan::where('aktif', true)->with('unit', 'pegawai')->orderBy('urutan')->get();
+    }
+
+    #[Computed]
+    public function pegawai()
+    {
+        return User::query()
+            ->when($this->status === 'aktif', fn ($q) => $q->where('aktif', true))
+            ->when($this->status === 'nonaktif', fn ($q) => $q->where('aktif', false))
+            ->when($this->cari, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$this->cari}%")->orWhere('nip', 'like', "%{$this->cari}%")->orWhere('email', 'like', "%{$this->cari}%")))
+            ->when($this->unit, fn ($q) => $q->whereHas('jabatan', fn ($j) => $j->whereIn('unit_id', Unit::find($this->unit)?->descendantIds() ?? [])))
+            ->with('jabatan.unit')->orderByRaw('jabatan_id is null')->orderBy('name')->paginate(25);
+    }
+
+    public function baru(): void
+    {
+        $this->editId = null;
+        $this->form = ['name' => '', 'nip' => '', 'email' => '', 'no_wa' => '', 'status_kepegawaian' => 'PNS', 'role' => 'pegawai', 'jabatan_id' => '', 'aktif' => true, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
+        $this->resetValidation();
+        $this->sheet = true;
+    }
+
+    public function ubah(int $id): void
+    {
+        $u = User::findOrFail($id);
+        $this->editId = $id;
+        $this->form = ['name' => $u->name, 'nip' => $u->nip, 'email' => $u->email, 'no_wa' => $u->no_wa, 'status_kepegawaian' => $u->status_kepegawaian,
+            'role' => $u->role->value, 'jabatan_id' => $u->jabatan_id, 'aktif' => $u->aktif, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
+        $this->resetValidation();
+        $this->sheet = true;
+    }
+
+    public function simpan(): void
+    {
+        $super = auth()->user()->isSuperAdmin();
+        $data = $this->validate([
+            'form.name' => 'required|max:120',
+            'form.nip' => ['nullable', 'digits:18', Rule::unique('users', 'nip')->ignore($this->editId)],
+            'form.email' => ['required', 'email', Rule::unique('users', 'email')->ignore($this->editId)],
+            'form.no_wa' => ['nullable', 'regex:/^(08|628)\d{7,12}$/'],
+            'form.status_kepegawaian' => 'required|in:PNS,PPPK,Non-ASN',
+            'form.role' => ['required', Rule::in($super ? array_column(Role::cases(), 'value') : ['pegawai'])],
+            'form.jabatan_id' => 'nullable|exists:jabatans,id',
+            'form.aktif' => 'boolean',
+            'form.password' => [$this->editId ? 'nullable' : 'required', 'min:8'],
+            'form.dasar' => 'nullable|max:150',
+            'form.mulai' => 'required|date',
+        ], [], ['form.name' => 'nama', 'form.nip' => 'NIP', 'form.no_wa' => 'nomor WA', 'form.password' => 'kata sandi'])['form'];
+
+        // Admin Sekretariat tidak boleh mengubah peran akun yang sudah admin/super admin
+        if (! $super && $this->editId && User::find($this->editId)->role !== Role::Pegawai) {
+            $data['role'] = User::find($this->editId)->role->value;
+        }
+
+        DB::transaction(function () use ($data) {
+            $u = $this->editId ? User::findOrFail($this->editId) : new User;
+            $jabLama = $u->jabatan_id;
+            $jabBaru = $data['jabatan_id'] ?: null;
+            if (! $data['aktif']) {
+                $jabBaru = null;
+            }
+            $u->fill(collect($data)->only(['name', 'nip', 'email', 'no_wa', 'status_kepegawaian', 'role', 'aktif'])->all());
+            $u->nip = $data['nip'] ?: null;
+            if ($data['password']) {
+                $u->password = Hash::make($data['password']);
+            }
+            $u->email_verified_at ??= now();
+            $u->save();
+            if ((int) $jabLama !== (int) $jabBaru) {
+                app(\App\Services\PegawaiService::class)->tetapkanJabatan($u, $jabBaru, $data['mulai'], $data['dasar'] ?: null, auth()->id());
+            }
+            AuditLog::catat($this->editId ? 'ubah_pegawai' : 'tambah_pegawai', $u, ['jabatan' => [$jabLama, $jabBaru]]);
+        });
+
+        $this->sheet = false;
+        unset($this->pegawai, $this->jabatans);
+        Flux::toast(variant: 'success', text: 'Data pegawai disimpan.');
+    }
+}; ?>
+
+@php $jabSel = collect($form['jabatan_id'] ?? null ? [$this->jabatans->firstWhere('id', $form['jabatan_id'])] : [])->filter()->first(); @endphp
+<div>
+    <x-brief.hero kicker="Master data · Admin Sekretariat" title="Pegawai">
+        <x-slot:aksi><button wire:click="baru" class="b-btn-gold min-h-10 shrink-0">+ Tambah</button></x-slot:aksi>
+    </x-brief.hero>
+    <x-brief.page>
+        <div class="grid gap-2 lg:grid-cols-[1fr_16rem_12rem]">
+            <input wire:model.live.debounce.300ms="cari" class="b-input" placeholder="Cari nama, NIP, atau email" aria-label="Cari">
+            <select wire:model.live="unit" class="b-input" aria-label="Unit"><option value="">Semua unit</option>@foreach ($this->units as $u)<option value="{{ $u->id }}">{{ str_repeat('— ', $u->parent_id ? ($u->parent?->parent_id ? 2 : 1) : 0) }}{{ $u->nama }}</option>@endforeach</select>
+            <select wire:model.live="status" class="b-input" aria-label="Status"><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="semua">Semua</option></select>
+        </div>
+
+        <section class="overflow-x-auto rounded-2xl border border-line bg-white">
+            <table class="b-table min-w-[760px]">
+                <thead><tr><th>Nama · NIP</th><th>Jabatan</th><th>Unit</th><th>Status</th><th>Peran</th><th></th></tr></thead>
+                <tbody>
+                    @foreach ($this->pegawai as $p)
+                        <tr wire:key="p-{{ $p->id }}" @class(['opacity-60' => ! $p->aktif])>
+                            <td><div class="font-bold">{{ $p->name }}</div><div class="text-xs text-muted">{{ $p->nip ?? '—' }} · {{ $p->email }}</div></td>
+                            <td>{{ $p->jabatan?->nama ?? '—' }}@if ($p->jabatan?->isPejabat())<x-brief.status tone="navy" class="ms-1">pejabat</x-brief.status>@endif</td>
+                            <td class="text-xs">{{ $p->jabatan?->unit?->nama ?? '—' }}</td>
+                            <td class="text-xs">{{ $p->status_kepegawaian }}{{ $p->aktif ? '' : ' · nonaktif' }}</td>
+                            <td class="text-xs">{{ $p->role->label() }}</td>
+                            <td class="text-right"><button wire:click="ubah({{ $p->id }})" class="text-xs font-bold text-green-600">Ubah</button></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </section>
+        {{ $this->pegawai->links() }}
+    </x-brief.page>
+
+    <x-brief.sheet show="sheet" :judul="$editId ? 'Ubah pegawai' : 'Tambah pegawai'" lebar="lg:max-w-2xl">
+        <form wire:submit="simpan" class="grid gap-3 lg:grid-cols-2">
+            <div class="lg:col-span-2"><label class="b-label">Nama lengkap</label><input wire:model="form.name" class="b-input">@error('form.name')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div><label class="b-label">NIP (opsional, 18 digit)</label><input wire:model="form.nip" class="b-input" inputmode="numeric">@error('form.nip')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div><label class="b-label">Status kepegawaian</label><select wire:model="form.status_kepegawaian" class="b-input"><option>PNS</option><option>PPPK</option><option>Non-ASN</option></select></div>
+            <div><label class="b-label">Email (untuk login)</label><input wire:model="form.email" type="email" class="b-input">@error('form.email')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div><label class="b-label">No. WhatsApp dinas</label><input wire:model="form.no_wa" class="b-input" placeholder="08…">@error('form.no_wa')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div class="lg:col-span-2">
+                <label class="b-label">Jabatan</label>
+                <select wire:model.live="form.jabatan_id" class="b-input">
+                    <option value="">— Tanpa jabatan —</option>
+                    @foreach ($this->jabatans->groupBy(fn ($j) => $j->unit->nama) as $unitNama => $list)
+                        <optgroup label="{{ $unitNama }}">
+                            @foreach ($list as $j)
+                                @php $h = $j->isPejabat() ? $j->pegawai->firstWhere('aktif', true) : null; @endphp
+                                <option value="{{ $j->id }}">{{ $j->nama }}{{ $h && $h->id !== $editId ? ' (kini: '.$h->name.')' : '' }}</option>
+                            @endforeach
+                        </optgroup>
+                    @endforeach
+                </select>
+                @if ($jabSel && $jabSel->isPejabat() && ($h = $jabSel->pegawai->firstWhere('aktif', true)) && $h->id !== $editId)
+                    <p class="mt-1 rounded-lg bg-gold-50 px-2.5 py-1.5 text-xs text-gold-800">Jabatan pejabat hanya satu pemegang. {{ $h->name }} akan dilepas dari jabatan ini. Setup, arahan, verifikasi, dan riwayat teguran tetap melekat pada jabatan dan terlihat oleh pemegang baru.</p>
+                @endif
+            </div>
+            <div><label class="b-label">TMT jabatan</label><input wire:model="form.mulai" type="date" class="b-input"></div>
+            <div><label class="b-label">Dasar (No. SK, bila mutasi)</label><input wire:model="form.dasar" class="b-input"></div>
+            <div><label class="b-label">Peran sistem</label>
+                <select wire:model="form.role" class="b-input" @disabled(! auth()->user()->isSuperAdmin())>
+                    @foreach (\App\Enums\Role::options() as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                </select>
+                @unless (auth()->user()->isSuperAdmin())<p class="mt-1 text-[11px] text-muted">Hanya Super Admin yang dapat mengubah peran.</p>@endunless
+            </div>
+            <div><label class="b-label">{{ $editId ? 'Kata sandi baru (opsional)' : 'Kata sandi awal' }}</label><input wire:model="form.password" type="password" class="b-input" autocomplete="new-password">@error('form.password')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <label class="flex items-center gap-2 text-sm font-semibold lg:col-span-2"><input type="checkbox" wire:model="form.aktif" class="size-5 accent-green-600"> Aktif (nonaktif = pensiun/pindah; dilepas dari jabatan)</label>
+            <div class="grid grid-cols-2 gap-2 lg:col-span-2">
+                <button type="button" @click="open = false" class="b-btn-outline">Batal</button>
+                <button type="submit" class="b-btn-primary">Simpan</button>
+            </div>
+        </form>
+        @if ($editId)
+            @php $rw = \App\Models\RiwayatJabatan::where('user_id', $editId)->with('jabatan')->orderByDesc('mulai')->get(); @endphp
+            @if ($rw->count())
+                <div class="mt-4 border-t border-line pt-3">
+                    <h3 class="mb-1 text-xs font-bold">Riwayat jabatan</h3>
+                    @foreach ($rw as $r)<div class="text-xs text-muted">{{ $r->jabatan->nama }} · {{ $r->mulai->format('d/m/Y') }} – {{ $r->selesai?->format('d/m/Y') ?? 'sekarang' }} {{ $r->dasar ? '· '.$r->dasar : '' }}</div>@endforeach
+                </div>
+            @endif
+        @endif
+    </x-brief.sheet>
+</div>

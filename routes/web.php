@@ -1,0 +1,83 @@
+<?php
+
+use App\Models\AuditLog;
+use App\Models\Jabatan;
+use App\Support\Akses;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+Route::redirect('/', '/beranda')->name('home');
+
+Route::middleware(['auth'])->group(function () {
+    // Beranda: arahkan ke layar utama sesuai jenjang jabatan
+    Route::get('beranda', function () {
+        $u = auth()->user();
+        $jab = Akses::jabatan();
+        if (! $jab) {
+            return redirect()->route($u->isAdmin() ? 'admin.pegawai' : 'jadwal');
+        }
+
+        return redirect()->route(match ($jab->jenjang->level()) {
+            1 => 'dashboard',
+            2 => 'arahan.bidang',
+            3 => 'tim.bagi',
+            default => $jab->jenjang->value === 'pendukung' ? 'checklist' : 'hari-ini',
+        });
+    })->name('beranda');
+    Route::redirect('dashboard-lama', '/beranda')->name('dashboard.legacy');
+
+    Route::post('ganti-jabatan', function (Request $r) {
+        $id = (int) $r->input('jabatan_id');
+        abort_unless(array_key_exists($id, Akses::jabatanTersedia()), 403);
+        session(['jabatan_aktif' => $id]);
+        AuditLog::catat('ganti_jabatan', Jabatan::find($id));
+
+        return redirect()->route('beranda');
+    })->name('ganti-jabatan');
+
+    Route::livewire('jadwal', 'pages::brief.jadwal')->name('jadwal');
+    Route::livewire('pesan', 'pages::brief.pesan')->name('pesan');
+
+    // Pegawai (staf & pejabat): SIAP, tupoksi, lapor
+    Route::middleware('akses:pegawai')->group(function () {
+        Route::livewire('hari-ini', 'pages::brief.hari-ini')->name('hari-ini');
+        Route::livewire('tupoksi', 'pages::brief.tupoksi')->name('tupoksi');
+        Route::livewire('lapor/{tugas?}', 'pages::brief.lapor')->name('lapor');
+    });
+    Route::livewire('checklist', 'pages::brief.checklist')->middleware('akses:pendukung')->name('checklist');
+
+    // Arahan berjenjang
+    Route::livewire('arahan/kadis', 'pages::brief.arahan-kadis')->middleware('akses:arahan-kadis')->name('arahan.kadis');
+    Route::livewire('arahan/bidang', 'pages::brief.arahan-bidang')->middleware('akses:arahan-bidang')->name('arahan.bidang');
+    Route::livewire('tim/bagi-tugas', 'pages::brief.bagi-tugas')->middleware('akses:bagi-tugas')->name('tim.bagi');
+    Route::livewire('tim/verifikasi', 'pages::brief.verifikasi')->middleware('akses:verifikasi')->name('tim.verifikasi');
+    Route::livewire('tim/dashboard', 'pages::brief.dashboard-tim')->middleware('akses:dashboard-tim')->name('tim.dashboard');
+
+    // Setup jabatan
+    Route::livewire('setup', 'pages::brief.setup')->middleware('akses:setup')->name('setup');
+    Route::livewire('setup/progres', 'pages::brief.setup-progres')->middleware('akses:progres-setup,persetujuan')->name('setup.progres');
+    Route::livewire('setup/{setup}/tinjau', 'pages::brief.setup-tinjau')->middleware('akses:persetujuan,progres-setup')->name('setup.tinjau');
+
+    // Pemantauan
+    Route::livewire('dashboard', 'pages::brief.dashboard')->middleware('akses:dashboard')->name('dashboard');
+    Route::livewire('kepatuhan', 'pages::brief.kepatuhan')->middleware('akses:kepatuhan')->name('kepatuhan');
+    Route::livewire('pegawai', 'pages::brief.pegawai')->middleware('akses:pantau')->name('pegawai');
+    Route::livewire('pegawai/{user}', 'pages::brief.pegawai-profil')->middleware('akses:pantau')->name('pegawai.profil');
+    Route::livewire('peta', 'pages::brief.peta')->middleware('akses:peta')->name('peta');
+    Route::livewire('pembinaan', 'pages::brief.pembinaan')->middleware('akses:pembinaan')->name('pembinaan');
+
+    // Master data (Admin Sekretariat & Super Admin)
+    Route::prefix('admin')->name('admin.')->middleware('akses:master')->group(function () {
+        Route::livewire('unit', 'pages::admin.unit')->name('unit');
+        Route::livewire('jabatan', 'pages::admin.jabatan')->name('jabatan');
+        Route::livewire('pegawai', 'pages::admin.pegawai')->name('pegawai');
+        Route::livewire('lokasi', 'pages::admin.lokasi')->name('lokasi');
+        Route::livewire('pengaturan', 'pages::admin.pengaturan')->name('pengaturan');
+        Route::livewire('checklist', 'pages::admin.checklist')->name('checklist');
+        Route::livewire('impor', 'pages::admin.impor')->name('impor');
+        Route::livewire('audit', 'pages::admin.audit')->middleware('akses:super')->name('audit');
+        Route::livewire('proses', 'pages::admin.proses')->middleware('akses:super')->name('proses');
+    });
+});
+
+require __DIR__.'/settings.php';
