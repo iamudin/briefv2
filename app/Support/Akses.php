@@ -124,6 +124,9 @@ class Akses
             'dashboard-tim' => $lv === 3,
             'pantau' => $lv <= 3 || $user->isAdmin(),
             'kepatuhan', 'peta', 'pembinaan' => static::isKadis() || $user->isSuperAdmin(),
+            // E-Arsip: pejabat selalu; staf hanya yang diberi akses E-Arsip / operator surat
+            'earsip' => (bool) $jab && ($lv <= 3 || $user->punyaAksesEarsip()),
+            'earsip-input' => $user->isOperatorSurat() && (bool) $user->jabatan?->atasan_id,
             'master' => $user->isAdmin(),
             'super' => $user->isSuperAdmin(),
             default => false,

@@ -1,6 +1,8 @@
 
 import L from 'leaflet';
+import QRCode from 'qrcode';
 window.L = L;
+window.QRCode = QRCode; // QR pairing WhatsApp gateway (Admin → WhatsApp)
 
 /**
  * Ambil lokasi sekali (saat SIAP / melapor). Tidak ada pelacakan terus-menerus.

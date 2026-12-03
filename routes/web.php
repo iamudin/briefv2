@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\EArsipController;
 use App\Models\AuditLog;
 use App\Models\Jabatan;
 use App\Support\Akses;
@@ -66,6 +67,16 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('peta', 'pages::brief.peta')->middleware('akses:peta')->name('peta');
     Route::livewire('pembinaan', 'pages::brief.pembinaan')->middleware('akses:pembinaan')->name('pembinaan');
 
+    // E-Arsip: surat masuk & disposisi berjenjang (pejabat; staf hanya yang diberi akses)
+    Route::prefix('e-arsip')->name('arsip.')->middleware('akses:earsip')->group(function () {
+        Route::livewire('/', 'pages::brief.arsip')->name('index');
+        Route::livewire('surat-baru', 'pages::brief.arsip-form')->middleware('akses:earsip-input')->name('create');
+        Route::livewire('{surat}', 'pages::brief.arsip-detail')->name('show');
+        Route::livewire('{surat}/ubah', 'pages::brief.arsip-form')->name('edit');
+        Route::get('{surat}/berkas', [EArsipController::class, 'berkas'])->name('berkas');
+        Route::get('{surat}/lembar-disposisi', [EArsipController::class, 'cetak'])->name('cetak');
+    });
+
     // Master data (Admin Sekretariat & Super Admin)
     Route::prefix('admin')->name('admin.')->middleware('akses:master')->group(function () {
         Route::livewire('unit', 'pages::admin.unit')->name('unit');
@@ -77,6 +88,7 @@ Route::middleware(['auth'])->group(function () {
         Route::livewire('impor', 'pages::admin.impor')->name('impor');
         Route::livewire('audit', 'pages::admin.audit')->middleware('akses:super')->name('audit');
         Route::livewire('proses', 'pages::admin.proses')->middleware('akses:super')->name('proses');
+        Route::livewire('whatsapp', 'pages::admin.whatsapp')->middleware('akses:super')->name('whatsapp');
     });
 });
 

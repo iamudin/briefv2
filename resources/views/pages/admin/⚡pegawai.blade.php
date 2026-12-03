@@ -63,7 +63,7 @@ new #[Title('Master Pegawai')] class extends Component {
     public function baru(): void
     {
         $this->editId = null;
-        $this->form = ['name' => '', 'nip' => '', 'email' => '', 'no_wa' => '', 'status_kepegawaian' => 'PNS', 'role' => 'pegawai', 'jabatan_id' => '', 'aktif' => true, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
+        $this->form = ['name' => '', 'nip' => '', 'email' => '', 'no_wa' => '', 'status_kepegawaian' => 'PNS', 'role' => 'pegawai', 'jabatan_id' => '', 'aktif' => true, 'akses_earsip' => false, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
         $this->resetValidation();
         $this->sheet = true;
     }
@@ -73,7 +73,7 @@ new #[Title('Master Pegawai')] class extends Component {
         $u = User::findOrFail($id);
         $this->editId = $id;
         $this->form = ['name' => $u->name, 'nip' => $u->nip, 'email' => $u->email, 'no_wa' => $u->no_wa, 'status_kepegawaian' => $u->status_kepegawaian,
-            'role' => $u->role->value, 'jabatan_id' => $u->jabatan_id, 'aktif' => $u->aktif, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
+            'role' => $u->role->value, 'jabatan_id' => $u->jabatan_id, 'aktif' => $u->aktif, 'akses_earsip' => $u->akses_earsip, 'password' => '', 'dasar' => '', 'mulai' => today()->toDateString()];
         $this->resetValidation();
         $this->sheet = true;
     }
@@ -87,17 +87,28 @@ new #[Title('Master Pegawai')] class extends Component {
             'form.email' => ['required', 'email', Rule::unique('users', 'email')->ignore($this->editId)],
             'form.no_wa' => ['nullable', 'regex:/^(08|628)\d{7,12}$/'],
             'form.status_kepegawaian' => 'required|in:PNS,PPPK,Non-ASN',
-            'form.role' => ['required', Rule::in($super ? array_column(Role::cases(), 'value') : ['pegawai'])],
+            'form.role' => ['required', Rule::in($super ? array_column(Role::cases(), 'value') : Role::untukAdmin())],
             'form.jabatan_id' => 'nullable|exists:jabatans,id',
             'form.aktif' => 'boolean',
+            'form.akses_earsip' => 'boolean',
             'form.password' => [$this->editId ? 'nullable' : 'required', 'min:8'],
             'form.dasar' => 'nullable|max:150',
             'form.mulai' => 'required|date',
         ], [], ['form.name' => 'nama', 'form.nip' => 'NIP', 'form.no_wa' => 'nomor WA', 'form.password' => 'kata sandi'])['form'];
 
         // Admin Sekretariat tidak boleh mengubah peran akun yang sudah admin/super admin
-        if (! $super && $this->editId && User::find($this->editId)->role !== Role::Pegawai) {
+        if (! $super && $this->editId && ! in_array(User::find($this->editId)->role->value, Role::untukAdmin(), true)) {
             $data['role'] = User::find($this->editId)->role->value;
+        }
+
+        // Operator surat harus staf berjabatan yang punya atasan langsung (pemaraf surat)
+        if ($data['role'] === Role::OperatorSurat->value) {
+            $jab = $data['jabatan_id'] ? Jabatan::find($data['jabatan_id']) : null;
+            if (! $jab || $jab->isPejabat() || ! $jab->atasan_id || ! $data['aktif']) {
+                $this->addError('form.role', 'Operator surat harus staf aktif dengan jabatan yang memiliki atasan langsung (pemaraf surat).');
+
+                return;
+            }
         }
 
         DB::transaction(function () use ($data) {
@@ -107,7 +118,7 @@ new #[Title('Master Pegawai')] class extends Component {
             if (! $data['aktif']) {
                 $jabBaru = null;
             }
-            $u->fill(collect($data)->only(['name', 'nip', 'email', 'no_wa', 'status_kepegawaian', 'role', 'aktif'])->all());
+            $u->fill(collect($data)->only(['name', 'nip', 'email', 'no_wa', 'status_kepegawaian', 'role', 'aktif', 'akses_earsip'])->all());
             $u->nip = $data['nip'] ?: null;
             if ($data['password']) {
                 $u->password = Hash::make($data['password']);
@@ -148,7 +159,7 @@ new #[Title('Master Pegawai')] class extends Component {
                             <td>{{ $p->jabatan?->nama ?? '—' }}@if ($p->jabatan?->isPejabat())<x-brief.status tone="navy" class="ms-1">pejabat</x-brief.status>@endif</td>
                             <td class="text-xs">{{ $p->jabatan?->unit?->nama ?? '—' }}</td>
                             <td class="text-xs">{{ $p->status_kepegawaian }}{{ $p->aktif ? '' : ' · nonaktif' }}</td>
-                            <td class="text-xs">{{ $p->role->label() }}</td>
+                            <td class="text-xs">{{ $p->role->label() }}@if ($p->akses_earsip && ! $p->isOperatorSurat())<x-brief.status tone="navy" class="ms-1">E-Arsip</x-brief.status>@endif</td>
                             <td class="text-right"><button wire:click="ubah({{ $p->id }})" class="text-xs font-bold text-green-600">Ubah</button></td>
                         </tr>
                     @endforeach
@@ -184,14 +195,29 @@ new #[Title('Master Pegawai')] class extends Component {
             </div>
             <div><label class="b-label">TMT jabatan</label><input wire:model="form.mulai" type="date" class="b-input"></div>
             <div><label class="b-label">Dasar (No. SK, bila mutasi)</label><input wire:model="form.dasar" class="b-input"></div>
+            @php $bolehPeran = auth()->user()->isSuperAdmin() || in_array($form['role'] ?? 'pegawai', \App\Enums\Role::untukAdmin(), true); @endphp
             <div><label class="b-label">Peran sistem</label>
-                <select wire:model="form.role" class="b-input" @disabled(! auth()->user()->isSuperAdmin())>
-                    @foreach (\App\Enums\Role::options() as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                <select wire:model.live="form.role" class="b-input" @disabled(! $bolehPeran)>
+                    @foreach (\App\Enums\Role::options() as $k => $v)
+                        @if (auth()->user()->isSuperAdmin() || in_array($k, \App\Enums\Role::untukAdmin(), true) || ($form['role'] ?? '') === $k)<option value="{{ $k }}">{{ $v }}</option>@endif
+                    @endforeach
                 </select>
-                @unless (auth()->user()->isSuperAdmin())<p class="mt-1 text-[11px] text-muted">Hanya Super Admin yang dapat mengubah peran.</p>@endunless
+                @error('form.role')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                @unless (auth()->user()->isSuperAdmin())<p class="mt-1 text-[11px] text-muted">Admin Sekretariat dapat menetapkan Pegawai / Operator Surat; peran lain hanya oleh Super Admin.</p>@endunless
             </div>
             <div><label class="b-label">{{ $editId ? 'Kata sandi baru (opsional)' : 'Kata sandi awal' }}</label><input wire:model="form.password" type="password" class="b-input" autocomplete="new-password">@error('form.password')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
             <label class="flex items-center gap-2 text-sm font-semibold lg:col-span-2"><input type="checkbox" wire:model="form.aktif" class="size-5 accent-green-600"> Aktif (nonaktif = pensiun/pindah; dilepas dari jabatan)</label>
+            @if (! $jabSel?->isPejabat())
+                <div class="rounded-xl border border-line bg-surface px-3 py-2.5 lg:col-span-2">
+                    @if (($form['role'] ?? '') === 'operator_surat')
+                        <div class="flex items-center gap-2 text-sm font-semibold"><flux:icon name="archive-box" class="size-5 text-navy-900" /> Akses E-Arsip otomatis (Operator Surat)</div>
+                        <p class="mt-0.5 text-[11px] text-muted">Menginput surat masuk; surat diparaf oleh atasan langsung {{ $jabSel?->atasan?->nama ? '('.$jabSel->atasan->nama.')' : '' }} lalu diteruskan ke Kepala Dinas.</p>
+                    @else
+                        <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" wire:model="form.akses_earsip" class="size-5 accent-green-600"> Akses E-Arsip (staf)</label>
+                        <p class="mt-0.5 text-[11px] text-muted">Staf hanya dapat membuka menu E-Arsip dan menerima disposisi surat bila diberi akses. Pejabat selalu memiliki akses.</p>
+                    @endif
+                </div>
+            @endif
             <div class="grid grid-cols-2 gap-2 lg:col-span-2">
                 <button type="button" @click="open = false" class="b-btn-outline">Batal</button>
                 <button type="submit" class="b-btn-primary">Simpan</button>

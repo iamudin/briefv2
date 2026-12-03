@@ -24,5 +24,8 @@ class DatabaseSeeder extends Seeder
 
         (new RiwayatSeeder)->run($struktur);
         $this->command?->info('Riwayat 30 hari kerja dan kondisi hari ini dibuat.');
+
+        (new EArsipSeeder)->run($struktur);
+        $this->command?->info('Contoh E-Arsip (surat masuk & disposisi) dibuat.');
     }
 }

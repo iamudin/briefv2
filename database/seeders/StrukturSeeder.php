@@ -93,7 +93,7 @@ class StrukturSeeder extends Seeder
 
         // [unit, atasan, [[nama jabatan, jumlah, status, jenjang, email demo?]]]
         $staf = [
-            ['SUB_UM', 'KS_UM', [['Pelaksana Kepegawaian', 3, 'PNS', 'staf', 'admin'], ['Pelaksana Umum & Rumah Tangga', 3, 'PNS'], ['Arsiparis Ahli Pertama', 1, 'PNS']]],
+            ['SUB_UM', 'KS_UM', [['Pelaksana Kepegawaian', 3, 'PNS', 'staf', 'admin'], ['Pelaksana Umum & Rumah Tangga', 3, 'PNS', 'staf', 'staf.umum'], ['Arsiparis Ahli Pertama', 1, 'PNS', 'staf', 'operator.surat']]],
             ['PEND', 'KS_UM', [['Satpam', 4, 'Non-ASN', 'pendukung', 'satpam'], ['Cleaning Service', 4, 'Non-ASN', 'pendukung', 'cs'], ['Pengemudi', 2, 'Non-ASN', 'pendukung']]],
             ['SUB_PK', 'KS_PK', [['Perencana Ahli Pertama', 2, 'PNS'], ['Pengelola Keuangan', 2, 'PNS'], ['Bendahara Pengeluaran', 1, 'PNS'], ['Pelaksana Administrasi Keuangan', 1, 'PPPK']]],
             ['T_EVA', 'KT_EVA', [['Analis Kebijakan Ahli Pertama', 2, 'PNS'], ['Pelaksana Pelaporan', 2, 'PPPK']]],
@@ -147,6 +147,13 @@ class StrukturSeeder extends Seeder
                     $user = $this->buatUser($faker, $pass, $j, $status, $email);
                     if ($demo === 'admin' && $n === 0) {
                         $user->update(['role' => Role::Admin]);
+                    }
+                    // E-Arsip: Arsiparis = Operator Surat; satu pelaksana umum diberi akses E-Arsip
+                    if ($demo === 'operator.surat' && $n === 0) {
+                        $user->update(['role' => Role::OperatorSurat]);
+                    }
+                    if ($demo === 'staf.umum' && $n === 0) {
+                        $user->update(['akses_earsip' => true]);
                     }
                     RiwayatJabatan::create(['user_id' => $user->id, 'jabatan_id' => $j->id, 'mulai' => $mulai]);
                 }

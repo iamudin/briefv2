@@ -30,12 +30,12 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'nip', 'email', 'no_wa', 'status_kepegawaian', 'role', 'jabatan_id', 'aktif', 'password'])]
+#[Fillable(['name', 'nip', 'email', 'no_wa', 'status_kepegawaian', 'role', 'jabatan_id', 'aktif', 'akses_earsip', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements PasskeyUser
 {
     /** Nilai bawaan agar konsisten dengan default kolom basis data. */
-    protected $attributes = ['role' => 'pegawai', 'aktif' => true, 'status_kepegawaian' => 'PNS'];
+    protected $attributes = ['role' => 'pegawai', 'aktif' => true, 'akses_earsip' => false, 'status_kepegawaian' => 'PNS'];
 
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
@@ -52,6 +52,7 @@ class User extends Authenticatable implements PasskeyUser
             'password' => 'hashed',
             'role' => Role::class,
             'aktif' => 'boolean',
+            'akses_earsip' => 'boolean',
         ];
     }
 
@@ -83,6 +84,18 @@ class User extends Authenticatable implements PasskeyUser
     public function isAdmin(): bool
     {
         return in_array($this->role, [Role::SuperAdmin, Role::Admin], true);
+    }
+
+    /** Staf yang ditugaskan menginput surat masuk E-Arsip. */
+    public function isOperatorSurat(): bool
+    {
+        return $this->role === Role::OperatorSurat;
+    }
+
+    /** Staf diberi akses E-Arsip (operator surat otomatis berhak). Pejabat selalu berhak — lihat Akses::boleh('earsip'). */
+    public function punyaAksesEarsip(): bool
+    {
+        return $this->akses_earsip || $this->isOperatorSurat();
     }
 
     /** Jabatan atasan langsung (dari struktur jabatan). */

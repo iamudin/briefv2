@@ -55,7 +55,7 @@ class ImporService
         'kode_jabatan' => ['Kode jabatan', 'Kode dari sheet Struktur'],
         'tmt_jabatan' => ['TMT jabatan', 'Tanggal mulai, mis. 2026-01-02 atau 02/01/2026'],
         'dasar_sk' => ['Dasar SK', 'Nomor SK penempatan (opsional)'],
-        'peran' => ['Peran sistem', 'pegawai, admin, super_admin (bawaan: pegawai)'],
+        'peran' => ['Peran sistem', 'pegawai, operator_surat, admin, super_admin (bawaan: pegawai)'],
         'aktif' => ['Aktif', 'ya / tidak (bawaan: ya)'],
     ];
 
@@ -367,14 +367,16 @@ class ImporService
             }
             $peran = Str::of($r['peran'] ?? '')->lower()->replace([' ', '-'], '_')->toString();
             $peran = match ($peran) {
-                '', 'pegawai' => 'pegawai',
+                '' => $ada?->role?->value ?? 'pegawai', // kolom kosong: pertahankan peran yang ada (mis. operator_surat)
+                'pegawai' => 'pegawai',
                 'admin', 'admin_sekretariat' => 'admin',
+                'operator_surat', 'operator', 'operator_e_arsip' => 'operator_surat',
                 'super_admin', 'superadmin' => 'super_admin',
                 default => null,
             };
             if (! $peran) {
                 $g[] = 'Peran tidak dikenali.';
-            } elseif ($peran !== 'pegawai' && ! $bolehPeran) {
+            } elseif (! in_array($peran, Role::untukAdmin(), true) && ! $bolehPeran) {
                 $w[] = 'Peran diabaikan (hanya Super Admin yang dapat menetapkan peran).';
                 $peran = $ada?->role?->value ?? 'pegawai';
             }
@@ -500,7 +502,7 @@ class ImporService
             }
 
             if (! empty($opsi['nonaktifkan_lainnya'])) {
-                foreach (User::whereNotIn('id', $diFile)->where('aktif', true)->where('role', Role::Pegawai->value)->get() as $u) {
+                foreach (User::whereNotIn('id', $diFile)->where('aktif', true)->whereIn('role', Role::untukAdmin())->get() as $u) {
                     $svc->tetapkanJabatan($u, null, today(), 'Tidak ada di berkas impor', $opsi['oleh'] ?? null);
                     $u->update(['aktif' => false]);
                     $hitung['dinonaktifkan']++;

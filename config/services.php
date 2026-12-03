@@ -35,4 +35,14 @@ return [
         ],
     ],
 
+    // WA gateway (mimamch/wa-gateway v5): API key cadangan bila belum diisi di menu WhatsApp Gateway
+    'wa_gateway' => [
+        'key' => env('WA_GATEWAY_KEY'),
+    ],
+
+    // Konversi PDF surat versi baru (≥1.5) agar dapat digabung ke lembar disposisi E-Arsip
+    'ghostscript' => [
+        'path' => env('GHOSTSCRIPT_PATH', 'gs'),
+    ],
+
 ];

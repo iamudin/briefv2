@@ -21,6 +21,10 @@ class Menu
                 ['Bagi Tugas', 'tim.bagi', 'user-group', 'bagi-tugas'],
                 ['Verifikasi Laporan', 'tim.verifikasi', 'check-badge', 'verifikasi'],
             ]],
+            ['E-Arsip', [
+                ['Surat Masuk', 'arsip.index', 'archive-box', 'earsip'],
+                ['Input Surat', 'arsip.create', 'document-plus', 'earsip-input'],
+            ]],
             ['Pantau & Bina', [
                 ['Dashboard', 'dashboard', 'chart-pie', 'dashboard'],
                 ['Dashboard Tim', 'tim.dashboard', 'chart-pie', 'dashboard-tim'],
@@ -42,6 +46,7 @@ class Menu
                 ['Jam & Target', 'admin.pengaturan', 'adjustments-horizontal', 'master'],
                 ['Checklist Pendukung', 'admin.checklist', 'list-bullet', 'master'],
                 ['Proses Terjadwal', 'admin.proses', 'cog-6-tooth', 'super'],
+                ['WhatsApp Gateway', 'admin.whatsapp', 'chat-bubble-left-right', 'super'],
                 ['Log Audit', 'admin.audit', 'shield-check', 'super'],
             ]],
             ['Lainnya', [
@@ -83,7 +88,8 @@ class Menu
             Akses::isKadis() => ['arahan.kadis', 'dashboard', 'pegawai', 'pembinaan'],
             $lv === 2 => ['arahan.bidang', 'hari-ini', 'dashboard', 'pesan'],
             $lv === 3 => ['tim.dashboard', 'tim.bagi', 'tim.verifikasi', 'hari-ini'],
-            Akses::boleh('pendukung') => ['checklist', 'pesan', 'jadwal'],
+            Akses::boleh('pendukung') => Akses::boleh('earsip') ? ['checklist', 'arsip.index', 'pesan', 'jadwal'] : ['checklist', 'pesan', 'jadwal'],
+            Akses::boleh('earsip-input') => ['hari-ini', 'arsip.index', 'lapor', 'pesan'],
             Akses::jabatan() !== null => ['hari-ini', 'tupoksi', 'lapor', 'pesan'],
             default => ['admin.pegawai', 'admin.jabatan', 'admin.pengaturan', 'pesan'],
         };
@@ -93,7 +99,7 @@ class Menu
             'pesan' => ['Pesan', 'inbox'], 'tim.bagi' => ['Bagi Tugas', 'user-group'], 'tim.verifikasi' => ['Verifikasi', 'check-badge'],
             'checklist' => ['Checklist', 'clipboard-document-check'], 'jadwal' => ['Jadwal', 'calendar-days'], 'tupoksi' => ['Tupoksi', 'document-text'],
             'lapor' => ['Lapor', 'arrow-up-tray'], 'admin.pegawai' => ['Pegawai', 'identification'], 'admin.jabatan' => ['Jabatan', 'briefcase'],
-            'admin.pengaturan' => ['Pengaturan', 'adjustments-horizontal'],
+            'admin.pengaturan' => ['Pengaturan', 'adjustments-horizontal'], 'arsip.index' => ['E-Arsip', 'archive-box'],
         ];
 
         return array_map(fn ($r) => ['route' => $r, 'label' => $label[$r][0], 'icon' => $label[$r][1]], $pilih);

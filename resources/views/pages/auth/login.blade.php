@@ -58,7 +58,7 @@
                     @foreach ([
                         'kadis@brief.test' => 'Kepala Dinas', 'sekretaris@brief.test' => 'Sekretaris', 'kabid.pelayanan@brief.test' => 'Kabid Pelayanan',
                         'madya.pm@brief.test' => 'JF Ahli Madya PM', 'ketua.berusaha@brief.test' => 'Ketua Tim Berusaha', 'kasubbag.umum@brief.test' => 'Kasubbag Umum',
-                        'staf@brief.test' => 'Staf (Analis Perizinan)', 'satpam@brief.test' => 'Satpam (Pendukung)', 'admin@brief.test' => 'Admin Sekretariat',
+                        'staf@brief.test' => 'Staf (Analis Perizinan)', 'operator.surat@brief.test' => 'Operator Surat (E-Arsip)', 'staf.umum@brief.test' => 'Staf ber-akses E-Arsip', 'satpam@brief.test' => 'Satpam (Pendukung)', 'admin@brief.test' => 'Admin Sekretariat',
                         'superadmin@brief.test' => 'Super Admin',
                     ] as $em => $lbl)
                         <button type="button" class="rounded-lg border border-line px-2 py-1.5 text-left text-[11px] font-semibold text-navy-900 hover:bg-navy-50"
