@@ -11,6 +11,7 @@ class Menu
         $g = [
             ['Kerja Hari Ini', [
                 ['Hari Ini', 'hari-ini', 'sun', 'pegawai'],
+                ['Dashboard Saya', 'staf.dashboard', 'chart-bar', 'staf'],
                 ['Checklist', 'checklist', 'clipboard-document-check', 'pendukung'],
                 ['Tupoksi Saya', 'tupoksi', 'document-text', 'pegawai'],
                 ['Lapor Tugas', 'lapor', 'arrow-up-tray', 'pegawai'],
@@ -90,6 +91,7 @@ class Menu
             $lv === 3 => ['tim.dashboard', 'tim.bagi', 'tim.verifikasi', 'hari-ini'],
             Akses::boleh('pendukung') => Akses::boleh('earsip') ? ['checklist', 'arsip.index', 'pesan', 'jadwal'] : ['checklist', 'pesan', 'jadwal'],
             Akses::boleh('earsip-input') => ['hari-ini', 'arsip.index', 'lapor', 'pesan'],
+            Akses::boleh('staf') => ['hari-ini', 'staf.dashboard', 'lapor', 'pesan'],
             Akses::jabatan() !== null => ['hari-ini', 'tupoksi', 'lapor', 'pesan'],
             default => ['admin.pegawai', 'admin.jabatan', 'admin.pengaturan', 'pesan'],
         };
@@ -99,7 +101,7 @@ class Menu
             'pesan' => ['Pesan', 'inbox'], 'tim.bagi' => ['Bagi Tugas', 'user-group'], 'tim.verifikasi' => ['Verifikasi', 'check-badge'],
             'checklist' => ['Checklist', 'clipboard-document-check'], 'jadwal' => ['Jadwal', 'calendar-days'], 'tupoksi' => ['Tupoksi', 'document-text'],
             'lapor' => ['Lapor', 'arrow-up-tray'], 'admin.pegawai' => ['Pegawai', 'identification'], 'admin.jabatan' => ['Jabatan', 'briefcase'],
-            'admin.pengaturan' => ['Pengaturan', 'adjustments-horizontal'], 'arsip.index' => ['E-Arsip', 'archive-box'],
+            'admin.pengaturan' => ['Pengaturan', 'adjustments-horizontal'], 'arsip.index' => ['E-Arsip', 'archive-box'], 'staf.dashboard' => ['Dashboard', 'chart-bar'],
         ];
 
         return array_map(fn ($r) => ['route' => $r, 'label' => $label[$r][0], 'icon' => $label[$r][1]], $pilih);

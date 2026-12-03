@@ -25,6 +25,14 @@ new #[Title('Master Pegawai')] class extends Component {
     public string $unit = '';
     #[Url]
     public string $status = 'aktif';
+    #[Url]
+    public string $jabatan = ''; // '' semua · 'tanpa' tanpa jabatan · id jabatan
+    #[Url]
+    public string $peran = ''; // '' semua · nilai Role · 'earsip' ber-akses E-Arsip
+    #[Url]
+    public string $kepegawaian = ''; // '' semua · PNS · PPPK · Non-ASN
+
+    public const KEPEGAWAIAN = ['PNS', 'PPPK', 'Non-ASN'];
 
     public bool $sheet = false;
     public ?int $editId = null;
@@ -32,9 +40,38 @@ new #[Title('Master Pegawai')] class extends Component {
 
     public function updating($name): void
     {
-        if (in_array($name, ['cari', 'unit', 'status'])) {
+        if (in_array($name, ['cari', 'unit', 'status', 'jabatan', 'peran', 'kepegawaian'])) {
             $this->resetPage();
         }
+    }
+
+    /** Ganti unit: lepas filter jabatan yang tidak berada di unit tersebut. */
+    public function updatedUnit(): void
+    {
+        if ($this->jabatan !== '' && $this->jabatan !== 'tanpa' && ! $this->opsiJabatan->contains('id', (int) $this->jabatan)) {
+            $this->jabatan = '';
+        }
+    }
+
+    public function resetFilter(): void
+    {
+        $this->reset('cari', 'unit', 'jabatan', 'peran', 'kepegawaian');
+        $this->status = 'aktif';
+        $this->resetPage();
+    }
+
+    public function adaFilter(): bool
+    {
+        return $this->cari !== '' || $this->unit !== '' || $this->jabatan !== '' || $this->peran !== '' || $this->kepegawaian !== '' || $this->status !== 'aktif';
+    }
+
+    /** Pilihan filter jabatan (dipersempit oleh filter unit). */
+    #[Computed]
+    public function opsiJabatan()
+    {
+        $unitIds = $this->unit ? (Unit::find($this->unit)?->descendantIds() ?? []) : null;
+
+        return $this->jabatans->when($unitIds !== null, fn ($c) => $c->whereIn('unit_id', $unitIds))->values();
     }
 
     #[Computed]
@@ -57,6 +94,11 @@ new #[Title('Master Pegawai')] class extends Component {
             ->when($this->status === 'nonaktif', fn ($q) => $q->where('aktif', false))
             ->when($this->cari, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$this->cari}%")->orWhere('nip', 'like', "%{$this->cari}%")->orWhere('email', 'like', "%{$this->cari}%")))
             ->when($this->unit, fn ($q) => $q->whereHas('jabatan', fn ($j) => $j->whereIn('unit_id', Unit::find($this->unit)?->descendantIds() ?? [])))
+            ->when($this->jabatan === 'tanpa', fn ($q) => $q->whereNull('jabatan_id'))
+            ->when($this->jabatan !== '' && $this->jabatan !== 'tanpa', fn ($q) => $q->where('jabatan_id', (int) $this->jabatan))
+            ->when($this->peran === 'earsip', fn ($q) => $q->where(fn ($w) => $w->where('akses_earsip', true)->orWhere('role', Role::OperatorSurat->value)))
+            ->when(Role::tryFrom($this->peran), fn ($q, $r) => $q->where('role', $r->value))
+            ->when(in_array($this->kepegawaian, self::KEPEGAWAIAN, true), fn ($q) => $q->where('status_kepegawaian', $this->kepegawaian))
             ->with('jabatan.unit')->orderByRaw('jabatan_id is null')->orderBy('name')->paginate(25);
     }
 
@@ -143,10 +185,32 @@ new #[Title('Master Pegawai')] class extends Component {
         <x-slot:aksi><button wire:click="baru" class="b-btn-gold min-h-10 shrink-0">+ Tambah</button></x-slot:aksi>
     </x-brief.hero>
     <x-brief.page>
-        <div class="grid gap-2 lg:grid-cols-[1fr_16rem_12rem]">
-            <input wire:model.live.debounce.300ms="cari" class="b-input" placeholder="Cari nama, NIP, atau email" aria-label="Cari">
-            <select wire:model.live="unit" class="b-input" aria-label="Unit"><option value="">Semua unit</option>@foreach ($this->units as $u)<option value="{{ $u->id }}">{{ str_repeat('— ', $u->parent_id ? ($u->parent?->parent_id ? 2 : 1) : 0) }}{{ $u->nama }}</option>@endforeach</select>
-            <select wire:model.live="status" class="b-input" aria-label="Status"><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="semua">Semua</option></select>
+        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <input wire:model.live.debounce.300ms="cari" class="b-input sm:col-span-2" placeholder="Cari nama, NIP, atau email" aria-label="Cari">
+            <select wire:model.live="unit" class="b-input" aria-label="Filter unit"><option value="">Semua unit</option>@foreach ($this->units as $u)<option value="{{ $u->id }}">{{ str_repeat('— ', $u->parent_id ? ($u->parent?->parent_id ? 2 : 1) : 0) }}{{ $u->nama }}</option>@endforeach</select>
+            <select wire:model.live="jabatan" class="b-input" aria-label="Filter jabatan">
+                <option value="">Semua jabatan</option>
+                <option value="tanpa">— Tanpa jabatan —</option>
+                @foreach ($this->opsiJabatan->groupBy(fn ($j) => $j->unit->nama) as $unitNama => $list)
+                    <optgroup label="{{ $unitNama }}">
+                        @foreach ($list as $j)<option value="{{ $j->id }}">{{ $j->nama }}</option>@endforeach
+                    </optgroup>
+                @endforeach
+            </select>
+            <select wire:model.live="peran" class="b-input" aria-label="Filter peran">
+                <option value="">Semua peran</option>
+                @foreach (\App\Enums\Role::options() as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                <option value="earsip">Ber-akses E-Arsip</option>
+            </select>
+            <select wire:model.live="kepegawaian" class="b-input" aria-label="Filter status kepegawaian">
+                <option value="">Semua status kepegawaian</option>
+                @foreach ($this::KEPEGAWAIAN as $k)<option value="{{ $k }}">{{ $k }}</option>@endforeach
+            </select>
+            <select wire:model.live="status" class="b-input" aria-label="Filter status akun"><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="semua">Aktif & nonaktif</option></select>
+            <div class="flex items-center justify-between gap-2 sm:justify-end">
+                <span class="text-xs font-semibold text-muted" wire:loading.class="opacity-50">{{ $this->pegawai->total() }} pegawai</span>
+                @if ($this->adaFilter())<button type="button" wire:click="resetFilter" class="b-btn-ghost min-h-9 px-3 text-xs">Reset filter</button>@endif
+            </div>
         </div>
 
         <section class="overflow-x-auto rounded-2xl border border-line bg-white">
@@ -163,6 +227,9 @@ new #[Title('Master Pegawai')] class extends Component {
                             <td class="text-right"><button wire:click="ubah({{ $p->id }})" class="text-xs font-bold text-green-600">Ubah</button></td>
                         </tr>
                     @endforeach
+                    @if ($this->pegawai->isEmpty())
+                        <tr><td colspan="6" class="py-8 text-center text-sm text-muted">Tidak ada pegawai yang cocok dengan filter.</td></tr>
+                    @endif
                 </tbody>
             </table>
         </section>

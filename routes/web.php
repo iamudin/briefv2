@@ -45,6 +45,7 @@ Route::middleware(['auth'])->group(function () {
         Route::livewire('tupoksi', 'pages::brief.tupoksi')->name('tupoksi');
         Route::livewire('lapor/{tugas?}', 'pages::brief.lapor')->name('lapor');
     });
+    Route::livewire('dashboard-saya', 'pages::brief.dashboard-saya')->middleware('akses:staf')->name('staf.dashboard');
     Route::livewire('checklist', 'pages::brief.checklist')->middleware('akses:pendukung')->name('checklist');
 
     // Arahan berjenjang

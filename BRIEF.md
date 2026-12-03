@@ -13,6 +13,7 @@ herd secure briefv2                   # geolokasi browser hanya jalan di HTTPS
 ```
 
 Scheduler (di server): `* * * * * cd /path/brief && php artisan schedule:run`
+Antrean (notifikasi WhatsApp): `php artisan queue:work` (QUEUE_CONNECTION=database). Cetak lembar disposisi memakai Ghostscript (`gs`, atur `GHOSTSCRIPT_PATH` bila perlu) untuk PDF surat versi ≥1.5.
 Proses dapat juga dijalankan manual: menu **Proses Terjadwal** (Super Admin) atau `php artisan brief:proses {terbit|evaluasi|tutup|...}`.
 
 ## Mengganti data contoh dengan data DPMPTSP
@@ -39,6 +40,8 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 | madya.pm@ · madya.perizinan@ | JF Ahli Madya |
 | kasubbag.umum@ · kasubbag.pk@ · ketua.berusaha@ · ketua.lkpm@ · … | Eselon IV / Ketua Tim |
 | staf@brief.test | Staf (Analis Perizinan) |
+| operator.surat@brief.test | Staf Arsiparis ber-peran **Operator Surat** (input surat E-Arsip) |
+| staf.umum@brief.test | Staf Pelaksana Umum yang diberi **akses E-Arsip** (penerima disposisi) |
 | satpam@brief.test · cs@brief.test | Tim pendukung |
 | admin@brief.test | Admin Sekretariat (master data) |
 | superadmin@brief.test | Super Admin (master data + peran + audit + proses) |
@@ -48,6 +51,7 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 * **Pejabat (Kadis, Eselon III, JF Madya, Eselon IV, Ketua Tim): data melekat pada `jabatan_id`** — setup F1–F6, arahan, instruksi prioritas, verifikasi, teguran/pesan, notifikasi, dan tugas yang ditujukan ke jabatan. Pejabat pengganti (mutasi) atau Plh langsung melihat seluruh riwayat jabatan.
 * **Staf & pendukung: data melekat pada `user_id`** — SIAP, tugas, laporan, checklist, rekap harian.
 * Setiap aksi tetap mencatat `*_user_id` (siapa pemegang jabatan saat itu) untuk jejak audit.
+* **E-Arsip**: disposisi ke pejabat melekat pada jabatan (`ke_jabatan_id`, `ke_user_id` null); ke staf melekat pada user (`ke_user_id`). Surat yang menunggu paraf melekat pada jabatan atasan operator (`verifikator_jabatan_id`).
 * Mutasi lewat **Master Pegawai**: riwayat jabatan ditutup/dibuka otomatis; jabatan pejabat hanya satu pemegang.
 * **Plh** diatur di **Master Jabatan** (pegawai + periode). Plh memilih jabatan yang dijalankan di menu samping.
 
@@ -68,11 +72,21 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 | Peta kehadiran (radius kantor & MPP) | Peta Kehadiran | Kadis |
 | Kelompok pembinaan 15.00 | Kelompok Pembinaan | Kadis |
 | Master data | Pegawai, Impor Data (Excel), Jabatan, Unit, Lokasi & Radius, Jam & Target, Checklist, Audit, Proses | Admin / Super Admin |
+| Dashboard staf: statistik tugas (semua, tuntas, sebagian, ada kendala — dari hasil laporan terakhir) + riwayat tugas per minggu (minggu ini / bulan ini / 3 bulan) | Dashboard Saya | Staf |
+| E-Arsip (diadopsi dari newbrief): input surat → paraf atasan operator → disposisi Kadis (harapan + catatan) → balas / teruskan ke bawahan / selesai; cetak lembar disposisi + file surat dalam satu PDF | Surat Masuk, Input Surat | Operator Surat (staf ber-peran `operator_surat`), pejabat, staf ber-akses E-Arsip |
+| Notifikasi WhatsApp (mimamch/wa-gateway v5: API key, pairing QR, log & ulangi) untuk paraf, ke Kadis, dan setiap disposisi | WhatsApp Gateway | Super Admin |
+
+### E-Arsip: peran & akses
+
+* **Operator Surat** = staf dengan peran sistem `operator_surat` (Master Pegawai → Peran sistem; Admin Sekretariat boleh menetapkan Pegawai/Operator Surat). Harus staf aktif dengan jabatan yang punya atasan langsung — atasan itulah pemaraf surat (mis. Kasubbag Umum). Kolom `peran` di Impor Data juga menerima `operator_surat`; bila kolom dikosongkan peran lama dipertahankan.
+* **Pejabat** (Kadis s.d. Eselon IV/Ketua Tim) selalu dapat membuka E-Arsip.
+* **Staf** hanya dapat melihat menu & mengakses E-Arsip bila diberi **Akses E-Arsip** (Master Pegawai) atau ber-peran Operator Surat. Staf tanpa akses tidak muncul sebagai calon penerima disposisi.
+* Kop lembar disposisi diatur lewat `.env`: `BRIEF_PEMERINTAH`, `BRIEF_INSTANSI`, `BRIEF_KABUPATEN`, `BRIEF_LOGO`.
 
 ## Perlu diputuskan / dilengkapi sebelum produksi
 
 * Koordinat Kantor DPMPTSP & MPP masih **contoh** — atur titik resmi di *Lokasi & Radius*.
 * Struktur, nama, NIP, tupoksi pada seeder adalah data contoh; ganti lewat **Impor Data** (lihat di atas).
-* WhatsApp gateway belum terpasang: teguran/undangan tersimpan di BRIEF dengan kanal `brief+wa` sebagai penanda integrasi.
+* WhatsApp gateway (mimamch/wa-gateway v5) baru dipakai untuk notifikasi **E-Arsip**; atur URL, session, dan API key di **Master Data → WhatsApp Gateway** lalu scan QR. Teguran/undangan masih tersimpan di BRIEF dengan kanal `brief+wa` sebagai penanda integrasi.
 * Login OTP WA / SSO Pemkab, deteksi lokasi palsu, dan mode offline (proposal 13.4) belum dibangun.
 * "Tugas lintas unit" (nilai Bersama) dan "izin dalam SLA" (nilai Responsif) belum punya sumber data; sementara diganti proksi (tugas tuntas, tanggap prioritas) — tertulis di tooltip nilai BRIEF.
