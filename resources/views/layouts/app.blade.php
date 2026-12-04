@@ -9,6 +9,8 @@
     $unread = \App\Models\Notifikasi::milikSaya()->whereNull('dibaca_at')->count()
         + \App\Models\PesanLangsung::masuk()->whereNull('dibaca_at')->count();
     $arsipTertunda = Akses::boleh('earsip') ? \App\Services\EArsipService::tertunda($user, $jab) : 0;
+    $bebasTertunda = $jab?->isPejabat() ? \App\Services\BebasTugasService::tertunda($jab) : 0;
+    $verifTertunda = Akses::boleh('verifikasi') ? \App\Models\Laporan::where('tujuan_jabatan_id', $jab->id)->where('verifikasi', 'menunggu')->count() : 0;
     $isCurrent = fn ($r) => request()->routeIs($r) || request()->routeIs($r.'.*') || ($r === 'arsip.index' && request()->routeIs('arsip.show', 'arsip.edit'));
 @endphp
 <!DOCTYPE html>
@@ -61,6 +63,10 @@
                             <span class="ms-auto rounded-full bg-gold-500 px-1.5 text-[10px] font-extrabold text-navy-900">{{ $unread }}</span>
                         @elseif ($it['route'] === 'arsip.index' && $arsipTertunda)
                             <span class="ms-auto rounded-full bg-gold-500 px-1.5 text-[10px] font-extrabold text-navy-900">{{ $arsipTertunda }}</span>
+                        @elseif ($it['route'] === 'tim.verifikasi' && $verifTertunda)
+                            <span class="ms-auto rounded-full bg-gold-500 px-1.5 text-[10px] font-extrabold text-navy-900" title="Laporan menunggu verifikasi Anda">{{ $verifTertunda }}</span>
+                        @elseif ($it['route'] === 'bebas-tugas' && $bebasTertunda)
+                            <span class="ms-auto rounded-full bg-gold-500 px-1.5 text-[10px] font-extrabold text-navy-900" title="Pengajuan bawahan menunggu keputusan">{{ $bebasTertunda }}</span>
                         @endif
                     </a>
                 @endforeach
@@ -118,14 +124,14 @@
                        'font-semibold text-muted' => ! $isCurrent($m['route'])])>
                 <flux:icon :name="$m['icon']" :variant="$isCurrent($m['route']) ? 'solid' : 'outline'" class="size-[22px]" />
                 {{ $m['label'] }}
-                @if (($m['route'] === 'pesan' && $unread) || ($m['route'] === 'arsip.index' && $arsipTertunda))
+                @if (($m['route'] === 'pesan' && $unread) || ($m['route'] === 'arsip.index' && $arsipTertunda) || ($m['route'] === 'tim.verifikasi' && $verifTertunda))
                     <span class="absolute top-2 left-1/2 ms-2 size-2 rounded-full bg-red-700"></span>
                 @endif
             </a>
         @endforeach
         <button type="button" x-data @click="$store.nav.open = true" aria-label="Buka menu" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-muted">
             <span class="relative"><flux:icon name="bars-3" class="size-[22px]" />
-                @if (($unread && ! collect($mobile)->contains('route', 'pesan')) || ($arsipTertunda && ! collect($mobile)->contains('route', 'arsip.index')))<span class="absolute -top-0.5 -right-1 size-2 rounded-full bg-red-700"></span>@endif
+                @if (($unread && ! collect($mobile)->contains('route', 'pesan')) || ($arsipTertunda && ! collect($mobile)->contains('route', 'arsip.index')) || $bebasTertunda)<span class="absolute -top-0.5 -right-1 size-2 rounded-full bg-red-700"></span>@endif
             </span> Menu
         </button>
     </nav>

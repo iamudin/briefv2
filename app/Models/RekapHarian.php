@@ -12,7 +12,7 @@ class RekapHarian extends Model
 
     protected function casts(): array
     {
-        return ['tanggal' => Tanggal::class, 'siap' => 'boolean', 'siap_tepat' => 'boolean', 'patuh' => 'boolean'];
+        return ['tanggal' => Tanggal::class, 'siap' => 'boolean', 'siap_tepat' => 'boolean', 'siap_wajib' => 'boolean', 'patuh' => 'boolean'];
     }
 
     public function user(): BelongsTo

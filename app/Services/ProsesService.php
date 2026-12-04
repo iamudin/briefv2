@@ -2,13 +2,14 @@
 
 namespace App\Services;
 
-use App\Models\Arahan;
+use App\Models\BebasTugas;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
 use App\Models\Notifikasi;
 use App\Models\Pengaturan;
 use App\Models\Siap;
+use App\Models\Tugas;
 use App\Support\Jam;
 use Illuminate\Support\Facades\Cache;
 
@@ -29,26 +30,65 @@ class ProsesService
         return $this->catat('terbit', $this->tugas->terbitkanRutin(now()).' tugas rutin diterbitkan');
     }
 
-    /** Pengingat sebelum batas arahan untuk tingkat eselon3 / eselon4. */
+    /**
+     * Pengingat sebelum batas bagi tugas (07.45 Eselon III / JF Madya, 08.15 Eselon IV / Ketua Tim) kepada atasan
+     * yang masih punya bawahan bertugas yang belum menerima tugas darinya hari ini. Dikirim di aplikasi
+     * dan WhatsApp. Pemegang yang bebas tugas (tanpa Plh) dilewati; tiap jabatan diingatkan sekali sehari.
+     */
     public function pengingatArahan(string $tingkat): string
     {
+        $kunci = 'pengingat_'.$tingkat;
+        if (! Jam::hariKerja(now())) {
+            return $this->catat($kunci, 'bukan hari kerja');
+        }
+        $hari = today()->toDateString();
         $jenjang = $tingkat === 'eselon3' ? ['eselon3', 'jf_madya'] : ['eselon4', 'jf_muda'];
-        $sudah = Arahan::where('tanggal', today()->toDateString())->pluck('pengirim_jabatan_id');
+        $batas = Jam::batasArahan($tingkat);
+        $bebas = BebasTugas::userIdsPada($hari);
+        $sudah = Notifikasi::where('jenis', 'pengingat_bagi')->where('created_at', '>=', today())->pluck('jabatan_id');
         $n = 0;
-        foreach (Jabatan::whereIn('jenjang', $jenjang)->whereNotIn('id', $sudah)->get() as $j) {
-            Notifikasi::kirim($j, null, 'Pengingat arahan', 'Batas kirim arahan pukul '.Jam::teks('batas_'.$tingkat).'. Tim Anda menunggu.', route($tingkat === 'eselon3' ? 'arahan.bidang' : 'tim.bagi'), 'pengingat');
+        foreach (Jabatan::whereIn('jenjang', $jenjang)->where('aktif', true)->whereNotIn('id', $sudah)->with('pegawai', 'plh')->get() as $j) {
+            if (! $j->pelaksana() || $j->bebasTugasHariIni()) {
+                continue;
+            }
+            // Bawahan bertugas: staf langsung + jabatan pejabat bawahan yang ada pelaksananya (tidak bebas tugas)
+            $staf = $j->stafLangsung()->whereNotIn('id', $bebas)->pluck('id');
+            $pejabat = $j->pejabatBawahan()->filter(fn ($b) => $b->pelaksana() && ! $b->bebasTugasHariIni())->pluck('id');
+            $diberi = Tugas::where('tanggal', $hari)->where('pemberi_jabatan_id', $j->id)->pemicuSiap()->get(['pic_user_id', 'pic_jabatan_id']);
+            $belum = $staf->diff($diberi->pluck('pic_user_id')->filter())->count()
+                + $pejabat->diff($diberi->whereNull('pic_user_id')->pluck('pic_jabatan_id'))->count();
+            if ($belum === 0) {
+                continue;
+            }
+            Notifikasi::kirim($j, null, 'Segera bagikan tugas ke bawahan',
+                "Batas bagi tugas pukul {$batas->format('H.i')}. {$belum} bawahan belum menerima tugas dari Anda hari ini; tombol SIAP mereka baru muncul setelah tugas pertama diterima.",
+                route('tim.bagi'), 'pengingat_bagi');
             $n++;
         }
 
-        return $this->catat('pengingat_'.$tingkat, "$n pejabat diingatkan");
+        return $this->catat($kunci, "$n atasan diingatkan");
     }
 
+    /**
+     * Pengingat SIAP (08.30) kepada pegawai yang tidak bebas tugas, sudah menerima tugas dari atasan,
+     * tetapi belum menekan SIAP. Dikirim di aplikasi dan WhatsApp; tiap pegawai sekali sehari.
+     */
     public function pengingatSiap(): string
     {
-        $sudah = Siap::where('tanggal', today()->toDateString())->pluck('user_id');
+        if (! Jam::hariKerja(now())) {
+            return $this->catat('pengingat_siap', 'bukan hari kerja');
+        }
+        $hari = today()->toDateString();
+        $users = $this->eval->penerimaBertugas(null, today());
+        $holder = $users->filter(fn ($u) => $u->jabatan->isPejabat())->mapWithKeys(fn ($u) => [$u->jabatan_id => $u->id]);
+        $pemicu = $this->eval->pemicuSiap($hari, $holder);
+        $sudahSiap = Siap::where('tanggal', $hari)->pluck('user_id');
+        $sudahDiingat = Notifikasi::where('jenis', 'pengingat_siap')->where('created_at', '>=', today())->pluck('user_id');
         $n = 0;
-        foreach ($this->eval->penerima()->whereNotIn('id', $sudah) as $u) {
-            Notifikasi::create(['user_id' => $u->id, 'jenis' => 'pengingat', 'judul' => 'Pengingat SIAP', 'isi' => 'Tekan SIAP sebelum '.Jam::teks('batas_siap').'.', 'url' => route('beranda')]);
+        foreach ($users->whereIn('id', array_keys($pemicu))->whereNotIn('id', $sudahSiap)->whereNotIn('id', $sudahDiingat) as $u) {
+            $batas = Siap::batasUntuk($pemicu[$u->id], today());
+            Notifikasi::create(['user_id' => $u->id, 'jenis' => 'pengingat_siap', 'judul' => 'Segera tekan SIAP',
+                'isi' => 'Tugas dari atasan sudah masuk. Tekan SIAP sebelum pukul '.$batas->format('H.i').'.', 'url' => route('hari-ini')]);
             $n++;
         }
 
@@ -59,7 +99,7 @@ class ProsesService
     {
         $sudah = Laporan::where('tanggal', today()->toDateString())->distinct()->pluck('user_id');
         $n = 0;
-        foreach ($this->eval->penerima()->filter(fn ($u) => ! $u->jabatan->isPejabat())->whereNotIn('id', $sudah) as $u) {
+        foreach ($this->eval->penerimaBertugas()->filter(fn ($u) => ! $u->jabatan->isPejabat())->whereNotIn('id', $sudah) as $u) {
             Notifikasi::create(['user_id' => $u->id, 'jenis' => 'pengingat', 'judul' => 'Pengingat laporan', 'isi' => 'Batas laporan pukul '.Jam::teks('batas_laporan').'.', 'url' => route('lapor')]);
             $n++;
         }
@@ -112,9 +152,9 @@ class ProsesService
     {
         return [
             'terbit' => ['Terbitkan tugas rutin', 'jam.terbit_rutin', 'terbitRutin'],
-            'pengingat_eselon3' => ['Pengingat Eselon III', '07.45', 'pengingatArahan:eselon3'],
-            'pengingat_eselon4' => ['Pengingat Eselon IV / Ketua Tim', '08.15', 'pengingatArahan:eselon4'],
-            'pengingat_siap' => ['Pengingat SIAP', '08.30', 'pengingatSiap'],
+            'pengingat_eselon3' => ['Pengingat bagi tugas Eselon III (aplikasi + WhatsApp)', '07.45', 'pengingatArahan:eselon3'],
+            'pengingat_eselon4' => ['Pengingat bagi tugas Eselon IV / Ketua Tim (aplikasi + WhatsApp)', '08.15', 'pengingatArahan:eselon4'],
+            'pengingat_siap' => ['Pengingat SIAP (aplikasi + WhatsApp)', '08.30', 'pengingatSiap'],
             'prioritas' => ['Cek instruksi prioritas lewat batas', 'tiap 10 menit', 'cekPrioritas'],
             'pengingat_laporan' => ['Pengingat laporan', '14.15', 'pengingatLaporan'],
             'evaluasi' => ['Evaluasi harian & kunci indikator', 'jam.batas_verifikasi', 'evaluasiHarian'],

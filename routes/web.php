@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BerkasController;
 use App\Http\Controllers\EArsipController;
 use App\Models\AuditLog;
 use App\Models\Jabatan;
@@ -20,7 +21,7 @@ Route::middleware(['auth'])->group(function () {
 
         return redirect()->route(match ($jab->jenjang->level()) {
             1 => 'dashboard',
-            2 => 'arahan.bidang',
+            2 => 'tim.bagi',
             3 => 'tim.bagi',
             default => $jab->jenjang->value === 'pendukung' ? 'checklist' : 'hari-ini',
         });
@@ -48,9 +49,14 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('dashboard-saya', 'pages::brief.dashboard-saya')->middleware('akses:staf')->name('staf.dashboard');
     Route::livewire('checklist', 'pages::brief.checklist')->middleware('akses:pendukung')->name('checklist');
 
+    // Bebas tugas (cuti / izin / sakit) & lampiran tugas — berkas privat
+    Route::livewire('bebas-tugas', 'pages::brief.bebas-tugas')->middleware('akses:bebas-tugas')->name('bebas-tugas');
+    Route::get('bebas-tugas/{bebasTugas}/bukti', [BerkasController::class, 'buktiBebasTugas'])->name('bebas-tugas.bukti');
+    Route::get('tugas/{tugas}/lampiran', [BerkasController::class, 'lampiranTugas'])->name('tugas.lampiran');
+
     // Arahan berjenjang
     Route::livewire('arahan/kadis', 'pages::brief.arahan-kadis')->middleware('akses:arahan-kadis')->name('arahan.kadis');
-    Route::livewire('arahan/bidang', 'pages::brief.arahan-bidang')->middleware('akses:arahan-bidang')->name('arahan.bidang');
+    Route::redirect('arahan/bidang', '/tim/bagi-tugas'); // Arahan Bidang dilebur ke Bagi Tugas (tautan notifikasi lama)
     Route::livewire('tim/bagi-tugas', 'pages::brief.bagi-tugas')->middleware('akses:bagi-tugas')->name('tim.bagi');
     Route::livewire('tim/verifikasi', 'pages::brief.verifikasi')->middleware('akses:verifikasi')->name('tim.verifikasi');
     Route::livewire('tim/dashboard', 'pages::brief.dashboard-tim')->middleware('akses:dashboard-tim')->name('tim.dashboard');

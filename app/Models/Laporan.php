@@ -18,6 +18,7 @@ class Laporan extends Model
         return [
             'tanggal' => Tanggal::class,
             'dilaporkan_at' => 'datetime',
+            'direvisi_at' => 'datetime',
             'diverifikasi_at' => 'datetime',
             'dalam_radius' => 'boolean',
             'dinas_luar' => 'boolean',
@@ -39,6 +40,63 @@ class Laporan extends Model
     public function jabatan(): BelongsTo
     {
         return $this->belongsTo(Jabatan::class);
+    }
+
+    /** Jabatan yang wajib memverifikasi laporan ini (melekat pada jabatan: terlihat Plh/pengganti). */
+    public function tujuanJabatan(): BelongsTo
+    {
+        return $this->belongsTo(Jabatan::class, 'tujuan_jabatan_id');
+    }
+
+    /** Laporan bawahan yang diteruskan melalui laporan ini. */
+    public function asal(): BelongsTo
+    {
+        return $this->belongsTo(Laporan::class, 'asal_laporan_id');
+    }
+
+    /** Laporan atasan yang meneruskan laporan ini ke jenjang berikutnya. */
+    public function penerusan(): HasMany
+    {
+        return $this->hasMany(Laporan::class, 'asal_laporan_id')->latest('dilaporkan_at');
+    }
+
+    /** Laporan paling awal dalam rantai penerusan (pelapor asli, bukti asli). */
+    public function akar(): self
+    {
+        $l = $this;
+        for ($i = 0; $i < 6 && $l->asal_laporan_id; $i++) {
+            $l = $l->asal;
+        }
+
+        return $l;
+    }
+
+    /** Laporan ini dibuat pemilik tugasnya (bukan penerusan informatif atas tugas orang lain)? */
+    public function milikTugas(): bool
+    {
+        $t = $this->tugas;
+
+        return $t->pic_user_id !== null ? (int) $t->pic_user_id === (int) $this->user_id : (int) $t->pic_jabatan_id === (int) $this->jabatan_id;
+    }
+
+    /** Sudah diteruskan ke atasan (dan tidak dikembalikan)? */
+    public function sudahDiteruskan(): ?Laporan
+    {
+        return $this->penerusan->firstWhere(fn ($l) => $l->verifikasi !== 'dikembalikan');
+    }
+
+    /**
+     * Pelapor (pemilik tugas: staf via user, pejabat via jabatan aktif) boleh merevisi laporannya
+     * selama belum diverifikasi. Laporan penerusan dari bawahan tidak direvisi (diteruskan ulang).
+     */
+    public function bolehDirevisi(User $user, ?Jabatan $jabatan): bool
+    {
+        if ($this->verifikasi !== 'menunggu' || $this->asal_laporan_id) {
+            return false;
+        }
+        $t = $this->tugas;
+
+        return $t->pic_user_id !== null ? (int) $this->user_id === $user->id : ($jabatan && (int) $this->jabatan_id === $jabatan->id && (int) $t->pic_jabatan_id === $jabatan->id);
     }
 
     public function buktis(): HasMany

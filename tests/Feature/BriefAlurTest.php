@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Arahan;
+use App\Models\ButirTugasRutin;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
@@ -43,18 +44,30 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     $ins = InstruksiPrioritas::where('tujuan_jabatan_id', $kbDat->id)->latest('id')->first();
     expect($ins)->not->toBeNull();
 
-    // 2. Kabid Data menanggapi dan menuntaskan instruksi, lalu mengirim arahan bidang + tugas khusus ke Ketua Tim
+    // 2. Kabid Data (Eselon III) menanggapi dan menuntaskan instruksi di Bagi Tugas, lalu membagikan
+    //    arahan + tugas khusus ke Ketua Tim (jabatan pejabat bawahan, kunci "j{id}")
     sebagai('kabid.data@brief.test');
     $ktAdu = Jabatan::where('nama', 'Ketua Tim Pengaduan')->first();
-    Livewire::test('pages::brief.arahan-bidang')
+    Livewire::test('pages::brief.bagi-tugas')
+        ->assertSee('SIAP, tindak lanjuti')
         ->call('tanggapi', $ins->id)
-        ->set("tindakLanjut.{$ins->id}", '5 pengaduan selesai ditindaklanjuti.')
-        ->call('tuntaskan', $ins->id)->assertHasNoErrors()
-        ->set('isi', 'Tim Pengaduan selesaikan pengaduan tertunda sebelum 13.00.')
-        ->set("khusus.{$ktAdu->id}.judul", 'Tuntaskan 5 pengaduan tertunda')
-        ->set("khusus.{$ktAdu->id}.tenggat", '13.00')
+        ->set('arahanTim', 'Tim Pengaduan selesaikan pengaduan tertunda sebelum 13.00.')
+        ->set('baris.0.judul', 'Tuntaskan 5 pengaduan tertunda')
+        ->set('baris.0.pic', 'j'.$ktAdu->id)
+        ->set('baris.0.tenggat', '13.00')
+        ->call('bagikan')->assertHasNoErrors();
+    // Instruksi = tugas dari Kadis: Kabid melaporkan sendiri lewat Lapor Tugas, Kadis memverifikasi
+    $tIns = Tugas::where('instruksi_id', $ins->id)->whereNull('induk_id')->firstOrFail();
+    expect($tIns->pic_jabatan_id)->toBe($kbDat->id)->and($tIns->sumber)->toBe('prioritas');
+    Livewire::test('pages::brief.lapor', ['tugas' => $tIns])
+        ->set('hasil', '5 pengaduan selesai ditindaklanjuti.')->set('statusHasil', 'tuntas')
         ->call('kirim')->assertHasNoErrors();
-    expect($ins->fresh()->status)->toBe('tuntas');
+    $lapIns = Laporan::where('tugas_id', $tIns->id)->firstOrFail();
+    expect($lapIns->verifikasi)->toBe('menunggu')->and($ins->fresh()->status)->toBe('ditanggapi');
+    sebagai('kadis@brief.test');
+    Livewire::test('pages::brief.verifikasi')->assertSee('5 pengaduan selesai ditindaklanjuti.')->call('putuskan', $lapIns->id, 'diterima');
+    expect($ins->fresh()->status)->toBe('tuntas')->and($tIns->fresh()->status)->toBe('tuntas');
+    sebagai('kabid.data@brief.test');
     $arahanDat = Arahan::where('tanggal', $hari)->where('pengirim_jabatan_id', $kbDat->id)->first();
     expect($arahanDat)->not->toBeNull()
         ->and(Tugas::where('tanggal', $hari)->where('pic_jabatan_id', $ktAdu->id)->whereNull('pic_user_id')->where('judul', 'Tuntaskan 5 pengaduan tertunda')->exists())->toBeTrue();
@@ -64,11 +77,11 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     $staf = User::where('email', 'staf@brief.test')->first();
     $masuk = Tugas::where('tanggal', $hari)->where('pic_jabatan_id', $ktBer->id)->whereNull('pic_user_id')->where('sumber', 'prioritas')->first();
     Livewire::test('pages::brief.bagi-tugas')
-        ->set("alihKe.{$masuk->id}", $staf->id)
+        ->set("alihKe.{$masuk->id}", 'u'.$staf->id)
         ->call('alihkan', $masuk->id)
         ->set('arahanTim', 'Prioritaskan berkas lewat SLA, lapor dengan bukti.')
         ->set('baris.0.judul', 'Telepon pemohon berkas tidak lengkap')
-        ->set('baris.0.pic', $staf->id)
+        ->set('baris.0.pic', 'u'.$staf->id)
         ->set('baris.0.tenggat', '13.00')
         ->call('bagikan')->assertHasNoErrors();
     expect($masuk->fresh()->status)->toBe('dialihkan');
@@ -87,7 +100,7 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     expect($tugasStaf->fresh()->status)->toBe('dilaporkan');
 
     // 4b. Tupoksi: pilih → batalkan → pilih lagi harus kembali "Dipilih"
-    $butirKondisional = \App\Models\ButirTugasRutin::where('pic_jabatan_id', $staf->jabatan_id)->where('frekuensi', 'kondisional')->first();
+    $butirKondisional = ButirTugasRutin::where('pic_jabatan_id', $staf->jabatan_id)->where('frekuensi', 'kondisional')->first();
     $tup = Livewire::test('pages::brief.tupoksi')->call('pilih', $butirKondisional->id);
     $aktif = fn () => Tugas::where('pic_user_id', $staf->id)->where('tanggal', $hari)->where('butir_rutin_id', $butirKondisional->id)->where('status', '!=', 'batal')->count();
     expect($aktif())->toBe(1);
@@ -131,7 +144,8 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     expect($riwayat)->toBeGreaterThan(10)
         ->and(PesanLangsung::masuk()->where('isi', 'Uji teguran jabatan.')->exists())->toBeTrue()
         ->and($kbPel->setupAktif)->not->toBeNull();
-    $this->get('/arahan/bidang')->assertOk()->assertSee('Riwayat arahan bidang');
+    $this->get('/tim/bagi-tugas')->assertOk()->assertSee('Riwayat arahan');
+    $this->get('/arahan/bidang')->assertRedirect('/tim/bagi-tugas');
 
     // 8. Plh: Sekretaris berhalangan, Kasubbag Umum menjadi Plh
     $sek = Jabatan::where('kode', 'SEKRETARIS')->first();
@@ -142,7 +156,8 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     $this->post('/ganti-jabatan', ['jabatan_id' => $sek->id])->assertRedirect('/beranda');
     Akses::reset();
     expect(Akses::jabatan()->id)->toBe($sek->id)->and(Akses::sebagaiPlh())->toBeTrue();
-    $this->get('/arahan/bidang')->assertOk();
+    $this->get('/tim/bagi-tugas')->assertOk();
+    $this->get('/tim/verifikasi')->assertOk();
 
     // 9. Setup: Ketua Tim Data & Sistem (belum mulai) mengisi F1–F6, Kabid Data menyetujui
     sebagai('ketua.sistem@brief.test');

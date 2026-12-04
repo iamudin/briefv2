@@ -209,7 +209,7 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
 
         <div class="grid gap-3 lg:grid-cols-2 lg:gap-5">
             @php
-                $lok = ['radius' => $rek->where('lokasi', 'radius')->count(), 'dinas' => $rek->where('lokasi', 'dinas')->count(), 'luar' => $rek->where('lokasi', 'luar')->count(), 'belum' => $rek->where('siap', false)->count()];
+                $lok = ['radius' => $rek->where('lokasi', 'radius')->count(), 'dinas' => $rek->where('lokasi', 'dinas')->count(), 'luar' => $rek->where('lokasi', 'luar')->count(), 'belum' => $rek->where('siap', false)->where('siap_wajib', true)->count()];
                 $tot = max(1, array_sum($lok));
             @endphp
             <a href="{{ \App\Support\Akses::boleh('peta') ? route('peta') : '#' }}" wire:navigate class="b-card flex flex-col gap-3">

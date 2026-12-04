@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Schedule;
 /*
 | Proses otomatis BRIEF (Bagian 13.3 proposal).
 | Aktifkan di server dengan cron: * * * * * php artisan schedule:run
+| Setiap pengingat/notifikasi yang dibuat proses ini juga dikirim ke WhatsApp penerima (lihat WhatsAppService::cerminNotifikasi).
 */
 $jam = fn (string $k, string $d) => rescue(fn () => str_replace('.', ':', Pengaturan::get($k) ?? $d), str_replace('.', ':', $d), false);
 

@@ -80,7 +80,7 @@ new #[Title('Kelompok Pembinaan')] class extends Component {
                     'penerima_user_id' => $r->user_id, 'tembusan_jabatan_id' => $r->user->jabatan?->atasan_id, 'kelompok_pembinaan_id' => $k->id,
                     'isi' => $this->pesan."\n\nJadwal: ".$jadwal->translatedFormat('l, j F H.i').' · '.($this->kanal === 'wa' ? 'Grup WhatsApp' : 'Panggilan grup'), 'kanal' => 'brief+wa',
                     'konteks' => \App\Models\KelompokPembinaan::KATEGORI[$r->kategori] ?? null]);
-                Notifikasi::kirim(null, $r->user, 'Undangan pembinaan', $jadwal->translatedFormat('l H.i').' · '.($this->kanal === 'wa' ? 'Grup WhatsApp' : 'Panggilan grup'), route('pesan'), 'undangan');
+                Notifikasi::tanpaWa(fn () => Notifikasi::kirim(null, $r->user, 'Undangan pembinaan', $jadwal->translatedFormat('l H.i').' · '.($this->kanal === 'wa' ? 'Grup WhatsApp' : 'Panggilan grup'), route('pesan'), 'undangan')); // WA dari pesan langsung
             }
 
             return $k;

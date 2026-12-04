@@ -20,6 +20,8 @@ new #[Title('WhatsApp Gateway')] class extends Component {
     public string $host = '';
     public string $sesi = '';
     public string $apiKey = ''; // kosong = pertahankan key tersimpan
+    /** Kategori notifikasi BRIEF yang diteruskan ke WhatsApp. */
+    public array $kategoriAktif = [];
 
     public bool $pairing = false;
     public string $statusPairing = 'idle'; // idle | waiting | stale | connected | error
@@ -35,6 +37,7 @@ new #[Title('WhatsApp Gateway')] class extends Component {
         $this->verifikasiTls = Pengaturan::get('wa.verifikasi_tls') !== '0';
         $this->host = (string) Pengaturan::get('wa.host');
         $this->sesi = (string) (Pengaturan::get('wa.session') ?: 'brief');
+        $this->kategoriAktif = array_values(array_diff(array_keys(WhatsAppService::KATEGORI), WhatsAppService::kategoriMati()));
     }
 
     public function simpan(): void
@@ -64,8 +67,9 @@ new #[Title('WhatsApp Gateway')] class extends Component {
         Pengaturan::set('wa.session', $this->sesi);
         Pengaturan::set('wa.aktif', $this->aktif ? '1' : '0');
         Pengaturan::set('wa.verifikasi_tls', $this->verifikasiTls ? '1' : '0');
+        Pengaturan::set('wa.kategori_mati', implode(',', array_diff(array_keys(WhatsAppService::KATEGORI), $this->kategoriAktif)) ?: null);
         WhatsAppService::ingatKoneksi(null); // gateway/session bisa berubah → cek ulang
-        AuditLog::catat('ubah_whatsapp', null, ['host' => $this->host, 'session' => $this->sesi, 'aktif' => $this->aktif]);
+        AuditLog::catat('ubah_whatsapp', null, ['host' => $this->host, 'session' => $this->sesi, 'aktif' => $this->aktif, 'kategori' => $this->kategoriAktif]);
         Flux::toast(variant: 'success', text: 'Pengaturan WhatsApp disimpan.');
     }
 
@@ -284,6 +288,15 @@ new #[Title('WhatsApp Gateway')] class extends Component {
                     <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" wire:model="aktif" class="size-5 accent-green-600"> Aktifkan notifikasi WhatsApp</label>
                     <label class="flex items-center gap-2 text-sm font-semibold" title="Matikan hanya bila gateway memakai sertifikat self-signed"><input type="checkbox" wire:model="verifikasiTls" class="size-5 accent-green-600"> Verifikasi sertifikat TLS gateway</label>
                 </div>
+                <fieldset class="flex flex-col gap-2 rounded-xl border border-line p-3 sm:col-span-2" data-kategori-wa>
+                    <legend class="px-1 text-sm font-bold">Notifikasi yang dikirim ke WhatsApp</legend>
+                    <p class="text-xs text-muted">Setiap notifikasi & pesan yang diterima pengguna di BRIEF juga dikirim ke nomor WhatsApp-nya (pejabat: pemegang jabatan + Plh aktif). Pengguna tanpa nomor WA dilewati. Matikan kategori yang tidak perlu agar tidak berlebihan.</p>
+                    <div class="grid gap-1.5 sm:grid-cols-2">
+                        @foreach (\App\Services\WhatsAppService::KATEGORI as $k => [$label])
+                            <label class="flex items-center gap-2 text-[13px] font-semibold"><input type="checkbox" wire:model="kategoriAktif" value="{{ $k }}" class="size-4 accent-green-600"> {{ $label }}</label>
+                        @endforeach
+                    </div>
+                </fieldset>
                 <div class="flex flex-wrap gap-2 sm:col-span-2">
                     <button class="b-btn-navy">Simpan</button>
                     @if ($terkonfigurasi)

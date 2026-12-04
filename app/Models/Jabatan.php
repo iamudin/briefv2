@@ -108,6 +108,23 @@ class Jabatan extends Model
         return $this->bawahan()->get()->filter(fn ($j) => $j->isPejabat())->values();
     }
 
+    /** Pemegang yang sedang menjalankan jabatan hari ini: Plh aktif bila ada, selain itu definitif. */
+    public function pelaksana(): ?User
+    {
+        return $this->plhAktif() ? $this->plh : $this->pemegang();
+    }
+
+    /** Jabatan pejabat ini sedang kosong karena pemegangnya bebas tugas (dan tidak ada Plh)? */
+    public function bebasTugasHariIni(): ?BebasTugas
+    {
+        if ($this->plhAktif()) {
+            return null;
+        }
+        $p = $this->pemegang();
+
+        return $p ? BebasTugas::untuk($p) : null;
+    }
+
     /** @return array<int> id jabatan ini dan seluruh turunannya */
     public function subtreeIds(): array
     {

@@ -18,6 +18,7 @@ class Pengaturan extends Model
         'jam.batas_laporan' => ['14.30', 'Batas laporan staf', 'jam'],
         'jam.batas_verifikasi' => ['15.00', 'Batas verifikasi & evaluasi harian', 'jam'],
         'menit.tanggap_prioritas' => ['30', 'Batas tanggap instruksi prioritas (menit)', 'aturan'],
+        'menit.tanggap_siap' => ['30', 'Batas SIAP setelah tugas pertama dari atasan (menit)', 'aturan'],
         'aturan.maks_prioritas' => ['3', 'Maksimal instruksi prioritas per hari', 'aturan'],
         'aturan.retensi_koordinat_hari' => ['90', 'Masa simpan koordinat mentah (hari)', 'aturan'],
         'aturan.ulang_teguran' => ['2', 'Tidak patuh berulang per minggu sebelum teguran', 'aturan'],

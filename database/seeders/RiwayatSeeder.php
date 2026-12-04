@@ -280,7 +280,7 @@ class RiwayatSeeder
                 'status_hasil' => $hasil, 'hasil' => $hasil === 'tuntas' ? 'Pekerjaan selesai sesuai output.' : ($hasil === 'sebagian' ? 'Sebagian selesai, sisanya dilanjutkan besok.' : 'Terkendala data dari pihak terkait.'),
                 'dilaporkan_at' => $w, 'lat' => $this->lokasi[0]->lat, 'lng' => $this->lokasi[0]->lng, 'akurasi_m' => 12,
                 'lokasi_kerja_id' => $this->lokasi[0]->id, 'jarak_m' => mt_rand(5, 90), 'dalam_radius' => true, 'dinas_luar' => false,
-                'jumlah_bukti' => $bukti, 'verifikasi' => $verif,
+                'jumlah_bukti' => $bukti, 'verifikasi' => $verif, 'tujuan_jabatan_id' => $u->jabatan->atasan_id,
                 'verifikator_jabatan_id' => $verif !== 'menunggu' && ! $pejabat ? $u->jabatan->atasan_id : null,
                 'diverifikasi_at' => $verif !== 'menunggu' && ! $pejabat ? Jam::pada('14.40', $d)->addMinutes(mt_rand(0, 19)) : null,
                 'created_at' => now(), 'updated_at' => now(),
@@ -323,25 +323,35 @@ class RiwayatSeeder
             $kadis = Arahan::where('tanggal', $d->toDateString())->where('tingkat', 'kadis')->first();
             $kadis->update(['isi' => 'Pekan ini fokus kita: tidak ada izin yang lewat SLA dan kepatuhan LKPM TW III. Layani pemohon dengan cepat dan ramah.', 'dikirim_at' => Jam::pada('07.08', $d), 'terlambat' => false]);
             $kadis->instruksi()->delete();
-            InstruksiPrioritas::create([
+            $insPel = InstruksiPrioritas::create([
                 'arahan_id' => $kadis->id, 'isi' => 'Tuntaskan 3 berkas izin yang sudah lewat SLA hari ini.', 'tujuan_jabatan_id' => $j['KB_PEL']->id,
                 'tenggat' => '12.00', 'batas_tanggap_at' => Jam::pada('07.38', $d), 'ditanggapi_at' => Jam::pada('07.21', $d),
                 'ditanggapi_user_id' => $j['KB_PEL']->pemegang()->id, 'status' => 'ditanggapi',
             ]);
-            InstruksiPrioritas::create([
+            $insPm = InstruksiPrioritas::create([
                 'arahan_id' => $kadis->id, 'isi' => 'Hubungi 12 perusahaan prioritas yang belum lapor LKPM TW III.', 'tujuan_jabatan_id' => $j['KB_PM']->id,
                 'tenggat' => '14.30', 'batas_tanggap_at' => Jam::pada('07.38', $d), 'ditanggapi_at' => Jam::pada('07.44', $d),
                 'ditanggapi_user_id' => $j['KB_PM']->pemegang()->id, 'status' => 'ditanggapi',
             ]);
+            // Instruksi prioritas = tugas dari Kadis untuk jabatan tujuan; Kabid Pelayanan sudah meneruskannya ke Ketua Tim Berusaha
+            $kadisUser = $j['KADIS']->pemegang();
+            $tugasIns = fn ($ins, array $x) => Tugas::create([
+                'tanggal' => $d->toDateString(), 'judul' => $ins->isi, 'keterangan' => $ins->isi, 'sumber' => 'prioritas', 'tenggat' => $ins->tenggat,
+                'pic_jabatan_id' => $ins->tujuan_jabatan_id, 'pemberi_jabatan_id' => $j['KADIS']->id, 'pemberi_user_id' => $kadisUser->id,
+                'arahan_id' => $kadis->id, 'instruksi_id' => $ins->id,
+            ] + $x);
+            $indukPel = $tugasIns($insPel, ['status' => 'dialihkan', 'selesai_at' => Jam::pada('07.55', $d), 'tepat_waktu' => true]);
+            $tugasIns($insPm, ['status' => 'baru']);
             Arahan::where('tanggal', $d->toDateString())->where('pengirim_jabatan_id', $j['KB_PEL']->id)->update([
                 'isi' => 'Tim Perizinan Berusaha selesaikan 3 berkas lewat SLA sebelum 11.30. Front Office MPP buka 4 loket tepat 08.00.',
                 'dikirim_at' => Jam::pada('07.52', $d), 'terlambat' => false,
             ]);
-            // Tugas khusus dari Kabid ke Ketua Tim Berusaha (jabatan) — diturunkan ketua ke anggota
+            // Instruksi Kadis yang diteruskan Kabid Pelayanan ke Ketua Tim Berusaha (jabatan) — diturunkan ketua ke anggota
             Tugas::create([
                 'tanggal' => $d->toDateString(), 'judul' => 'Selesaikan 3 berkas izin yang lewat SLA', 'sumber' => 'prioritas', 'output' => 'Izin terbit',
                 'tenggat' => '11.30', 'pic_jabatan_id' => $j['KT_BER']->id, 'pemberi_jabatan_id' => $j['KB_PEL']->id,
-                'pemberi_user_id' => $j['KB_PEL']->pemegang()->id, 'status' => 'baru',
+                'pemberi_user_id' => $j['KB_PEL']->pemegang()->id, 'status' => 'baru', 'induk_id' => $indukPel->id,
+                'arahan_id' => $kadis->id, 'instruksi_id' => $insPel->id,
             ]);
             PesanPendukung::create(['tanggal' => $d->toDateString(), 'isi' => 'Ada kunjungan tamu pukul 10.00. Pastikan ruang layanan rapi dan nyaman.', 'pengirim_jabatan_id' => $j['KADIS']->id, 'pengirim_user_id' => $j['KADIS']->pemegang()->id]);
 

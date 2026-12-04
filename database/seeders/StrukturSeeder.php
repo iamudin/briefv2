@@ -127,7 +127,7 @@ class StrukturSeeder extends Seeder
         // Pejabat sebelumnya (contoh mutasi): data jabatan tetap terlihat oleh pejabat baru
         $lama = User::create([
             'name' => $faker->name('male'), 'nip' => $this->nip($faker), 'email' => 'mantan.kabid@brief.test',
-            'no_wa' => '08'.$faker->numerify('##########'), 'status_kepegawaian' => 'PNS', 'role' => Role::Pegawai,
+            'no_wa' => null, 'status_kepegawaian' => 'PNS', 'role' => Role::Pegawai, // tanpa nomor WA: nomor acak bisa milik orang lain
             'jabatan_id' => null, 'aktif' => false, 'password' => $pass, 'email_verified_at' => now(),
         ]);
         RiwayatJabatan::create(['user_id' => $lama->id, 'jabatan_id' => $this->jab['KB_PEL']->id, 'mulai' => $mulai, 'selesai' => now()->subDays(24)->toDateString(), 'dasar' => 'SK Bupati Bengkalis No. 800/BKPSDM/412']);
@@ -174,7 +174,7 @@ class StrukturSeeder extends Seeder
             'name' => $faker->name(),
             'nip' => $status === 'Non-ASN' ? null : $this->nip($faker, $status),
             'email' => $email ?? sprintf('pegawai%03d@brief.test', $seq),
-            'no_wa' => '08'.$faker->numerify('##########'),
+            'no_wa' => null, // diisi lewat Master Pegawai / Impor Data dengan nomor sebenarnya
             'status_kepegawaian' => $status,
             'role' => Role::Pegawai,
             'jabatan_id' => $jab->id,

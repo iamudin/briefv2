@@ -51,6 +51,8 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 * **Pejabat (Kadis, Eselon III, JF Madya, Eselon IV, Ketua Tim): data melekat pada `jabatan_id`** — setup F1–F6, arahan, instruksi prioritas, verifikasi, teguran/pesan, notifikasi, dan tugas yang ditujukan ke jabatan. Pejabat pengganti (mutasi) atau Plh langsung melihat seluruh riwayat jabatan.
 * **Staf & pendukung: data melekat pada `user_id`** — SIAP, tugas, laporan, checklist, rekap harian.
 * Setiap aksi tetap mencatat `*_user_id` (siapa pemegang jabatan saat itu) untuk jejak audit.
+* **Bebas tugas**: pengajuan melekat pada pegawai (`user_id`); persetujuannya melekat pada jabatan atasan langsung (`atasan_jabatan_id`) sehingga pejabat pengganti / Plh dapat memutus.
+* **Tugas ke pejabat bawahan** (Eselon III → Eselon IV / Ketua Tim) melekat pada jabatan (`pic_jabatan_id`, `pic_user_id` null); laporannya diverifikasi jabatan atasan.
 * **E-Arsip**: disposisi ke pejabat melekat pada jabatan (`ke_jabatan_id`, `ke_user_id` null); ke staf melekat pada user (`ke_user_id`). Surat yang menunggu paraf melekat pada jabatan atasan operator (`verifikator_jabatan_id`).
 * Mutasi lewat **Master Pegawai**: riwayat jabatan ditutup/dibuka otomatis; jabatan pejabat hanya satu pemegang.
 * **Plh** diatur di **Master Jabatan** (pegawai + periode). Plh memilih jabatan yang dijalankan di menu samping.
@@ -61,9 +63,10 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 |---|---|---|
 | Setup & Struktur (F1–F6, persetujuan berjenjang, progres) | Formulir Setup, Progres & Persetujuan, Tinjau | Pejabat III/IV, Kadis, Sekretaris, Admin |
 | Arahan Kadis (maks. 3 instruksi prioritas) | Arahan Kadis | Kadis |
-| Arahan Berjenjang (tanggap ≤30 mnt, arahan ≤08.00, bagi tugas ≤08.30, ratakan beban) | Arahan Bidang, Bagi Tugas | Eselon III/JF Madya, Eselon IV/Ketua Tim |
+| Arahan Berjenjang (tanggap instruksi prioritas ≤30 mnt, bagi tugas Eselon III ≤08.00 & Eselon IV ≤08.30, tugas khusus berlampiran, ratakan beban) | Bagi Tugas | Eselon III/JF Madya, Eselon IV/Ketua Tim (fitur sama; menu Arahan Bidang dihapus) |
 | SIAP + geotag, Tupoksi Saya, inisiatif, lapor berbukti, dinas luar | Hari Ini, Tupoksi Saya, Lapor Tugas | Semua pegawai |
-| Verifikasi 14.30–15.00 + persetujuan inisiatif | Verifikasi Laporan | Eselon IV/Ketua Tim |
+| Verifikasi 14.30–15.00 + persetujuan inisiatif; teruskan laporan berjenjang; pantau tugas yang diberikan | Verifikasi Laporan | Kepala Dinas, Eselon III/JF Madya, Eselon IV/Ketua Tim |
+| Bebas tugas: cuti / izin / sakit + keterangan + bukti foto/dokumen → persetujuan atasan langsung | Bebas Tugas | Semua bawahan Kadis (mengajukan), pejabat termasuk Kadis (memutus) |
 | Dashboard tim: kewajiban jabatan hari ini, kondisi tiap anggota, tugas lewat tenggat, sebaran beban, rekap mingguan/bulanan + ekspor CSV | Dashboard Tim | Eselon IV/Ketua Tim (lingkup jabatannya) |
 | Checklist pendukung + pesan Kadis | Checklist | Satpam, CS, pengemudi |
 | Dashboard 8 indikator (harian/mingguan/bulanan), nilai BRIEF, funnel, ekspor CSV untuk SKP | Dashboard | Kadis, Eselon III (lingkup bidangnya) |
@@ -76,6 +79,17 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 | E-Arsip (diadopsi dari newbrief): input surat → paraf atasan operator → disposisi Kadis (harapan + catatan) → balas / teruskan ke bawahan / selesai; cetak lembar disposisi + file surat dalam satu PDF | Surat Masuk, Input Surat | Operator Surat (staf ber-peran `operator_surat`), pejabat, staf ber-akses E-Arsip |
 | Notifikasi WhatsApp (mimamch/wa-gateway v5: API key, pairing QR, log & ulangi) untuk paraf, ke Kadis, dan setiap disposisi | WhatsApp Gateway | Super Admin |
 
+### Alur harian: SIAP, bagi tugas, bebas tugas
+
+* **SIAP Eselon IV / Ketua Tim dan staf** baru muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari itu (tugas yang diberikan seseorang; tugas rutin terbit otomatis, inisiatif, dan tugas terbawa tidak dihitung). Batas SIAP = jam *Batas SIAP staf* atau, bila tugas datang belakangan, *Batas SIAP setelah tugas pertama* (bawaan 30 menit, di Jam & Target). Selama belum ada tugas, pegawai tidak dianggap "belum SIAP" (`rekap_harians.siap_wajib = false`) dan tidak dihitung di indikator SIAP. Eselon III tetap SIAP seperti biasa; tim pendukung SIAP lewat Checklist.
+* **Bagi Tugas** dipakai Eselon III dan Eselon IV. Penerima = jabatan pejabat bawahan langsung (Eselon IV / Ketua Tim, kunci `j{id}`) + staf langsung (`u{id}`). Instruksi prioritas Kadis ditanggapi di halaman ini. Tugas khusus boleh berlampiran (PDF/gambar/Office ≤ 10 MB, disimpan privat; dibuka penerima, pemberi, dan atasan dalam lingkupnya).
+* **Verifikator laporan** (`laporans.tujuan_jabatan_id`, melekat pada jabatan) = pemberi tugas bila tugas diinstruksikan / diteruskan seseorang, selain itu atasan langsung pelapor. Jadi laporan Eselon IV diverifikasi Eselon III dan laporan Eselon III (termasuk instruksi prioritas) diverifikasi Kepala Dinas di **Verifikasi Laporan**.
+* **Instruksi prioritas Kadis = tugas dari atasan** (`tugas.sumber = prioritas`, `instruksi_id`) milik jabatan tujuan. Pejabat tujuan menanggapi (≤ 30 menit; melapor/meneruskan juga dihitung menanggapi), lalu **melaporkan sendiri** lewat Lapor Tugas atau **meneruskan ke bawahan** (Bagi Tugas → Tugas masuk). Instruksi berstatus tuntas saat Kadis menerima laporan atas tugas akarnya. Kadis memantau jejaknya (diteruskan ke siapa / dilaporkan sendiri, status tiap jenjang) di Arahan Kadis dan Verifikasi Laporan → *Pantau tugas yang Anda berikan*.
+* **Teruskan laporan berjenjang**: mulai Eselon IV, laporan bawahan yang sudah *diterima* dapat diteruskan ke atasan (filter *Teruskan ke atasan*, dengan catatan pengantar) → diverifikasi atasan → bila diterima dapat diteruskan lagi s.d. Kepala Dinas. Bila tugas bawahan adalah turunan tugas jabatan penerus, laporan itu menjadi laporan penerus atas tugasnya sendiri; selain itu diteruskan sebagai laporan informatif (tidak mengubah status tugas staf). Bukti dan pelapor asli tetap terlihat.
+* **Revisi laporan oleh pelapor**: setelah dikirim, laporan & buktinya tetap tampil di Lapor Tugas (juga daftar *Menunggu verifikasi* di halaman Lapor). Selama belum diverifikasi, pelapor dapat **merevisi** laporan yang sama: hasil, status hasil, menghapus bukti lama, dan menambah bukti baru (total maks. 5). Lokasi & jam lapor awal tetap; verifikator melihat tanda *direvisi* (`laporans.direvisi_at`, `jumlah_revisi`). Setelah diverifikasi laporan terkunci; laporan ganda dicegah.
+* **Meneruskan terhitung mengerjakan**: tugas yang diteruskan ke bawahan (`status = dialihkan`) dan laporan yang diteruskan ke atasan dihitung sebagai tugas dikerjakan / laporan penerus di rekap, dengan ketepatan waktu dinilai dari jam meneruskan terhadap tenggat.
+* **Bebas Tugas** (cuti / izin / sakit, mulai paling lambat 14 hari ke belakang, rentang ≤ 90 hari, bukti wajib, tidak boleh beririsan). Setelah disetujui atasan langsung, pada rentang tersebut pegawai: tidak muncul di daftar penerima Bagi Tugas dan instruksi Kadis (pejabat tanpa Plh), tidak menerima tugas rutin otomatis, tidak dicatat di rekap harian (sehingga tidak dinilai harian, mingguan, bulanan; rekap yang sudah terhitung dihapus saat disetujui), dan hari itu tidak dihitung di indikator arahan tepat waktu.
+
 ### E-Arsip: peran & akses
 
 * **Operator Surat** = staf dengan peran sistem `operator_surat` (Master Pegawai → Peran sistem; Admin Sekretariat boleh menetapkan Pegawai/Operator Surat). Harus staf aktif dengan jabatan yang punya atasan langsung — atasan itulah pemaraf surat (mis. Kasubbag Umum). Kolom `peran` di Impor Data juga menerima `operator_surat`; bila kolom dikosongkan peran lama dipertahankan.
@@ -87,6 +101,7 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 
 * Koordinat Kantor DPMPTSP & MPP masih **contoh** — atur titik resmi di *Lokasi & Radius*.
 * Struktur, nama, NIP, tupoksi pada seeder adalah data contoh; ganti lewat **Impor Data** (lihat di atas).
-* WhatsApp gateway (mimamch/wa-gateway v5) baru dipakai untuk notifikasi **E-Arsip**; atur URL, session, dan API key di **Master Data → WhatsApp Gateway** lalu scan QR. Teguran/undangan masih tersimpan di BRIEF dengan kanal `brief+wa` sebagai penanda integrasi.
+* WhatsApp gateway (mimamch/wa-gateway v5): atur URL, session, dan API key di **Master Data → WhatsApp Gateway** lalu scan QR. **Setiap notifikasi & pesan yang diterima pengguna di BRIEF juga dikirim ke WhatsApp-nya** (pejabat: pemegang jabatan + Plh aktif; pesan langsung dengan isi lengkap + tembusan; pengguna tanpa nomor WA dilewati; maks. 20 pesan/jam per orang). Kategori dapat dimatikan di halaman yang sama. E-Arsip tetap memakai format WA khususnya (tidak dikirim ganda).
+* Pengingat terjadwal ikut terkirim ke WhatsApp: **07.45** atasan Eselon III / JF Madya dan **08.15** Eselon IV / Ketua Tim yang masih punya bawahan bertugas yang belum menerima tugas darinya; **08.30** pegawai yang sudah menerima tugas dari atasan tetapi belum SIAP (yang bebas tugas dilewati); **14.15** pengingat laporan; instruksi prioritas lewat batas tanggap ke Kadis. Wajib menjalankan scheduler (`schedule:run`) dan `queue:work`.
 * Login OTP WA / SSO Pemkab, deteksi lokasi palsu, dan mode offline (proposal 13.4) belum dibangun.
 * "Tugas lintas unit" (nilai Bersama) dan "izin dalam SLA" (nilai Responsif) belum punya sumber data; sementara diganti proksi (tugas tuntas, tanggap prioritas) — tertulis di tooltip nilai BRIEF.

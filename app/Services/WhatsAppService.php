@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Jobs\KirimWhatsApp;
 use App\Models\Jabatan;
+use App\Models\Notifikasi;
 use App\Models\Pengaturan;
+use App\Models\PesanLangsung;
 use App\Models\User;
 use App\Models\WhatsappPesan;
 use Illuminate\Database\Eloquent\Model;
@@ -29,6 +31,83 @@ class WhatsAppService
 {
     /** Batas pesan WhatsApp per penerima per jam (mencegah spam / nomor diblokir WhatsApp). */
     public const BATAS_PER_JAM = 20;
+
+    /**
+     * Kategori notifikasi yang diteruskan ke WhatsApp (dapat dimatikan per kategori di menu WhatsApp Gateway).
+     * Kunci => [label, jenis-jenis Notifikasi / WhatsappPesan]. Jenis yang tidak terdaftar masuk "lainnya".
+     */
+    public const KATEGORI = [
+        'pengingat' => ['Pengingat (bagi tugas, SIAP, laporan)', ['pengingat', 'pengingat_bagi', 'pengingat_siap']],
+        'tugas' => ['Tugas, arahan & instruksi prioritas', ['tugas', 'arahan', 'prioritas', 'inisiatif']],
+        'verifikasi' => ['Verifikasi laporan', ['verifikasi']],
+        'pesan' => ['Pesan langsung (teguran, arahan, dialog, undangan)', ['pesan', 'teguran', 'dialog', 'undangan', 'tembusan']],
+        'bebas_tugas' => ['Bebas tugas (cuti / izin / sakit)', ['bebas_tugas']],
+        'surat' => ['E-Arsip (paraf, disposisi, balasan)', ['surat', 'arsip_paraf', 'arsip_kadis', 'disposisi']],
+        'lainnya' => ['Lainnya (setup jabatan, evaluasi, Plh, dll.)', []],
+    ];
+
+    public static function kategoriJenis(string $jenis): string
+    {
+        foreach (self::KATEGORI as $k => [, $jenisList]) {
+            if (in_array($jenis, $jenisList, true)) {
+                return $k;
+            }
+        }
+
+        return 'lainnya';
+    }
+
+    /** @return array<int, string> kunci kategori yang dimatikan */
+    public static function kategoriMati(): array
+    {
+        return array_values(array_filter(explode(',', (string) Pengaturan::get('wa.kategori_mati'))));
+    }
+
+    public static function jenisAktif(string $jenis): bool
+    {
+        return ! in_array(self::kategoriJenis($jenis), self::kategoriMati(), true);
+    }
+
+    /**
+     * Teruskan notifikasi BRIEF ke WhatsApp penerimanya (pejabat via jabatan: pemegang + Plh aktif;
+     * staf via user). Pengguna tanpa nomor WA dilewati diam-diam agar log tidak penuh.
+     */
+    public function cerminNotifikasi(Notifikasi $n): void
+    {
+        if (! self::aktif() || ! self::jenisAktif($n->jenis ?? 'info')) {
+            return;
+        }
+        $penerima = $n->user_id ? User::whereKey($n->user_id)->get() : self::penerimaJabatan($n->jabatan_id ? Jabatan::find($n->jabatan_id) : null);
+        foreach ($penerima->filter(fn ($u) => filled($u->no_wa) && $u->aktif) as $u) {
+            $this->antrekanKeUser($u, self::teks($n->judul, (string) $n->isi, $n->url), $n->jenis ?? 'info', $n);
+        }
+    }
+
+    /** Teruskan pesan langsung (teguran, arahan, dialog, undangan) beserta isi lengkap & tembusannya. */
+    public function cerminPesan(PesanLangsung $p): void
+    {
+        if (! self::aktif() || ! self::jenisAktif($p->jenis)) {
+            return;
+        }
+        $p->loadMissing('pengirimJabatan', 'pengirimUser', 'penerimaJabatan', 'penerimaUser');
+        $dari = $p->pengirimJabatan?->nama ?? $p->pengirimUser?->name ?? 'BRIEF';
+        $isi = collect([
+            $p->isi,
+            $p->konteks ? 'Konteks: '.$p->konteks : null,
+            $p->tenggat ? 'Tenggat: '.$p->tenggat->translatedFormat('j F Y') : null,
+        ])->filter()->implode("\n");
+        $judul = (PesanLangsung::JENIS[$p->jenis] ?? ucfirst($p->jenis)).' dari '.$dari;
+
+        $kirim = function ($penerima, string $j) use ($isi, $p) {
+            foreach ($penerima->filter(fn ($u) => filled($u->no_wa) && $u->aktif) as $u) {
+                $this->antrekanKeUser($u, self::teks($j, $isi, route('pesan')), $p->jenis, $p);
+            }
+        };
+        $kirim($p->penerima_user_id ? collect([$p->penerimaUser])->filter() : self::penerimaJabatan($p->penerimaJabatan), $judul);
+        if ($p->tembusan_jabatan_id) {
+            $kirim(self::penerimaJabatan(Jabatan::find($p->tembusan_jabatan_id)), 'Tembusan · '.$judul.' kepada '.$p->penerimaNama());
+        }
+    }
 
     public static function terkonfigurasi(): bool
     {
@@ -113,6 +192,9 @@ class WhatsAppService
     /** Kirim ke pejabat (via jabatan) atau staf (via user). */
     public function kirimKe(?Jabatan $jab, ?User $user, string $judul, string $isi, ?string $url, string $jenis, ?Model $subject = null): void
     {
+        if (! self::jenisAktif($jenis)) {
+            return;
+        }
         $penerima = $user ? collect([$user]) : self::penerimaJabatan($jab);
         foreach ($penerima as $u) {
             $this->antrekanKeUser($u, self::teks($judul, $isi, $url), $jenis, $subject);

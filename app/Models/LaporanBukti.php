@@ -17,7 +17,10 @@ class LaporanBukti extends Model
 
     public function url(): string
     {
-        return Storage::disk('public')->url($this->path);
+        // Disk lokal: ikuti host & skema permintaan (https Herd, http LAN via artisan serve), bukan APP_URL
+        return config('filesystems.disks.public.driver') === 'local'
+            ? asset('storage/'.ltrim($this->path, '/'))
+            : Storage::disk('public')->url($this->path);
     }
 
     public function isGambar(): bool

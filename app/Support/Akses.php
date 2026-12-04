@@ -114,9 +114,12 @@ class Akses
             'staf' => (bool) $jab && $lv === 4 && static::jenjang() !== Jenjang::Pendukung,
             'pendukung' => static::jenjang() === Jenjang::Pendukung,
             'arahan-kadis' => static::isKadis(),
-            'arahan-bidang' => $lv === 2,
-            'bagi-tugas' => $lv === 3 || ($lv === 2 && $jab?->stafLangsung()->isNotEmpty()),
-            'verifikasi' => $lv === 3 || ($lv === 2 && $jab?->stafLangsung()->isNotEmpty()),
+            // Eselon III/JF Madya dan Eselon IV/Ketua Tim: bagi tugas pagi & verifikasi sore (fitur sama);
+            // Kepala Dinas memverifikasi laporan instruksi prioritas & laporan yang diteruskan berjenjang
+            'bagi-tugas' => in_array($lv, [2, 3], true),
+            'verifikasi' => in_array($lv, [1, 2, 3], true),
+            // Bebas tugas: bawahan Kadis mengajukan; pejabat memutus pengajuan bawahannya
+            'bebas-tugas' => (bool) $jab,
             'setup' => in_array($lv, [2, 3], true),
             'persetujuan' => $lv <= 2,
             'progres-setup' => static::isKadis() || static::isSekretaris() || $user->isAdmin(),

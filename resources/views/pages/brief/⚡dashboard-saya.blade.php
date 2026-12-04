@@ -46,7 +46,7 @@ new #[Title('Dashboard Saya')] class extends Component {
 
         return Tugas::milik(auth()->user(), Akses::jabatan())->aktif()
             ->whereBetween('tanggal', [$this->mulai()->toDateString(), today()->toDateString()])
-            ->with(['laporanTerakhir', 'pemberiJabatan'])
+            ->with(['laporanTerakhir.buktis', 'pemberiJabatan'])
             ->orderByDesc('tanggal')->orderByDesc('id')
             ->get();
     }
@@ -185,6 +185,20 @@ new #[Title('Dashboard Saya')] class extends Component {
                                     @if ($t->laporanTerakhir)<span class="text-[11px] text-muted">dilaporkan {{ $t->laporanTerakhir->dilaporkan_at?->format('d/m H.i') }}</span>@else<span class="text-[11px] text-muted">tenggat {{ $t->tenggat }}</span>@endif
                                 </div>
                                 @if ($t->laporanTerakhir?->hasil)<p class="text-xs text-muted">{{ str($t->laporanTerakhir->hasil)->limit(120) }}</p>@endif
+                                {{-- Lampiran: berkas dari atasan pada tugas, dan bukti pada laporan terakhir --}}
+                                @if ($t->punyaLampiran())
+                                    <a href="{{ route('tugas.lampiran', $t) }}" target="_blank" data-lampiran-tugas="{{ $t->id }}"
+                                       class="flex w-fit max-w-full items-center gap-1.5 rounded-lg border border-navy-100 bg-navy-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:border-navy-300">
+                                        <flux:icon name="paper-clip" variant="micro" class="size-3.5 shrink-0" />
+                                        <span class="truncate">Lampiran dari {{ $t->pemberiJabatan?->nama ?? 'atasan' }}: {{ $t->lampiran_nama }}</span>
+                                    </a>
+                                @endif
+                                @if ($t->laporanTerakhir?->buktis->isNotEmpty())
+                                    <div class="flex flex-col gap-1">
+                                        <span class="text-[11px] font-semibold text-muted">Bukti laporan ({{ $t->laporanTerakhir->buktis->count() }})</span>
+                                        <x-brief.bukti :buktis="$t->laporanTerakhir->buktis" ukuran="size-12" />
+                                    </div>
+                                @endif
                             </div>
                             <div class="flex shrink-0 flex-col items-end gap-1">
                                 <x-brief.status :tone="$this::KATEGORI[$k][1] ?? 'gray'">{{ $kat[$k] ?? 'Belum dilaporkan' }}</x-brief.status>

@@ -15,10 +15,10 @@ class Menu
                 ['Checklist', 'checklist', 'clipboard-document-check', 'pendukung'],
                 ['Tupoksi Saya', 'tupoksi', 'document-text', 'pegawai'],
                 ['Lapor Tugas', 'lapor', 'arrow-up-tray', 'pegawai'],
+                ['Bebas Tugas', 'bebas-tugas', 'pause-circle', 'bebas-tugas'],
             ]],
             ['Arahan Berjenjang', [
                 ['Arahan Kadis', 'arahan.kadis', 'megaphone', 'arahan-kadis'],
-                ['Arahan Bidang', 'arahan.bidang', 'megaphone', 'arahan-bidang'],
                 ['Bagi Tugas', 'tim.bagi', 'user-group', 'bagi-tugas'],
                 ['Verifikasi Laporan', 'tim.verifikasi', 'check-badge', 'verifikasi'],
             ]],
@@ -86,8 +86,8 @@ class Menu
     {
         $lv = Akses::level();
         $pilih = match (true) {
-            Akses::isKadis() => ['arahan.kadis', 'dashboard', 'pegawai', 'pembinaan'],
-            $lv === 2 => ['arahan.bidang', 'hari-ini', 'dashboard', 'pesan'],
+            Akses::isKadis() => ['arahan.kadis', 'tim.verifikasi', 'dashboard', 'pembinaan'],
+            $lv === 2 => ['tim.bagi', 'tim.verifikasi', 'dashboard', 'hari-ini'],
             $lv === 3 => ['tim.dashboard', 'tim.bagi', 'tim.verifikasi', 'hari-ini'],
             Akses::boleh('pendukung') => Akses::boleh('earsip') ? ['checklist', 'arsip.index', 'pesan', 'jadwal'] : ['checklist', 'pesan', 'jadwal'],
             Akses::boleh('earsip-input') => ['hari-ini', 'arsip.index', 'lapor', 'pesan'],
@@ -97,7 +97,7 @@ class Menu
         };
         $label = [
             'arahan.kadis' => ['Arahan', 'megaphone'], 'dashboard' => ['Dashboard', 'chart-pie'], 'tim.dashboard' => ['Dashboard', 'chart-pie'], 'pegawai' => ['Pegawai', 'users'],
-            'pembinaan' => ['Bina', 'academic-cap'], 'arahan.bidang' => ['Arahan', 'megaphone'], 'hari-ini' => ['Hari Ini', 'home'],
+            'pembinaan' => ['Bina', 'academic-cap'], 'hari-ini' => ['Hari Ini', 'home'],
             'pesan' => ['Pesan', 'inbox'], 'tim.bagi' => ['Bagi Tugas', 'user-group'], 'tim.verifikasi' => ['Verifikasi', 'check-badge'],
             'checklist' => ['Checklist', 'clipboard-document-check'], 'jadwal' => ['Jadwal', 'calendar-days'], 'tupoksi' => ['Tupoksi', 'document-text'],
             'lapor' => ['Lapor', 'arrow-up-tray'], 'admin.pegawai' => ['Pegawai', 'identification'], 'admin.jabatan' => ['Jabatan', 'briefcase'],

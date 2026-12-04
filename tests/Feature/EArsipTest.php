@@ -35,6 +35,8 @@ test('alur E-Arsip: input operator, paraf, disposisi berjenjang, dan akses staf'
     Pengaturan::set('wa.session', 'brief');
     WhatsAppService::simpanApiKey('wag_uji');
     Pengaturan::set('wa.aktif', '1');
+    // Seeder tidak mengisi nomor WA; beri nomor uji (gateway dipalsukan)
+    User::all()->each(fn (User $u) => $u->update(['no_wa' => '0812'.str_pad((string) $u->id, 8, '0', STR_PAD_LEFT)]));
 
     $masuk = function (string $email): User {
         Akses::reset();

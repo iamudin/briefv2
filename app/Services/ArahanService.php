@@ -7,6 +7,7 @@ use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Notifikasi;
 use App\Models\Pengaturan;
+use App\Models\Tugas;
 use App\Models\User;
 use App\Support\Jam;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,11 @@ class ArahanService
         return $arahan;
     }
 
-    /** Simpan instruksi prioritas Kadis (maks. 3/hari). */
+    /**
+     * Simpan instruksi prioritas Kadis (maks. 3/hari). Setiap instruksi menjadi tugas dari atasan
+     * (sumber "prioritas") milik jabatan tujuan: dapat dilaporkan lewat Lapor Tugas atau diteruskan ke
+     * bawahan, lalu diverifikasi Kepala Dinas.
+     */
     public function instruksi(Arahan $arahan, array $items): void
     {
         $maks = Pengaturan::int('aturan.maks_prioritas');
@@ -68,12 +73,50 @@ class ArahanService
                         'tenggat' => $it['tenggat'] ?: '12.00',
                         'batas_tanggap_at' => now()->addMinutes($menit),
                     ]);
-                    Notifikasi::kirim($ins->tujuan, null, 'Instruksi prioritas Kepala Dinas', $ins->isi.' · tanggapi ≤ '.$ins->batas_tanggap_at->format('H.i'), route('arahan.bidang'), 'prioritas');
+                    Notifikasi::kirim($ins->tujuan, null, 'Instruksi prioritas Kepala Dinas', $ins->isi.' · tanggapi ≤ '.$ins->batas_tanggap_at->format('H.i'), route('tim.bagi'), 'prioritas');
                 }
+                $this->sinkronTugas($arahan, $ins);
                 $simpanIds[] = $ins->id;
             }
-            $arahan->instruksi()->whereNotIn('id', $simpanIds)->whereNull('ditanggapi_at')->delete();
+            $hapus = $arahan->instruksi()->whereNotIn('id', $simpanIds)->whereNull('ditanggapi_at')->pluck('id');
+            if ($hapus->isNotEmpty()) {
+                // Tugasnya ikut dihapus selama belum ditindaklanjuti. Id dipilih dulu: MySQL menolak DELETE
+                // pada tabel tugas dengan subquery ke tabel yang sama (cek tugas turunan) — error 1093.
+                $tugasIds = Tugas::whereIn('instruksi_id', $hapus)->where('status', 'baru')
+                    ->whereDoesntHave('laporans')->whereDoesntHave('anak')->pluck('id');
+                Tugas::whereKey($tugasIds)->delete();
+                InstruksiPrioritas::whereIn('id', $hapus)->delete();
+            }
         });
+    }
+
+    /** Tugas akar instruksi untuk jabatan tujuan; diperbarui selama belum ditindaklanjuti. */
+    protected function sinkronTugas(Arahan $arahan, InstruksiPrioritas $ins): Tugas
+    {
+        $data = [
+            'judul' => str($ins->isi)->limit(250)->toString(),
+            'keterangan' => $ins->isi,
+            'tenggat' => $ins->tenggat,
+            'pic_jabatan_id' => $ins->tujuan_jabatan_id,
+        ];
+        $t = Tugas::where('instruksi_id', $ins->id)->whereNull('induk_id')->first();
+        if ($t) {
+            if ($t->status === 'baru' && $t->laporans()->doesntExist()) {
+                $t->update($data);
+            }
+
+            return $t;
+        }
+
+        return Tugas::create($data + [
+            'tanggal' => $arahan->tanggal->toDateString(),
+            'sumber' => 'prioritas',
+            'pic_user_id' => null,
+            'pemberi_jabatan_id' => $arahan->pengirim_jabatan_id,
+            'pemberi_user_id' => $arahan->pengirim_user_id,
+            'arahan_id' => $arahan->id,
+            'instruksi_id' => $ins->id,
+        ]);
     }
 
     public function tanggapi(InstruksiPrioritas $ins, User $user): void
@@ -81,12 +124,5 @@ class ArahanService
         if (! $ins->ditanggapi_at) {
             $ins->update(['ditanggapi_at' => now(), 'ditanggapi_user_id' => $user->id, 'status' => 'ditanggapi']);
         }
-    }
-
-    public function tuntaskan(InstruksiPrioritas $ins, string $tindakLanjut): void
-    {
-        $ins->update(['tindak_lanjut' => $tindakLanjut, 'tuntas_at' => now(), 'status' => 'tuntas']);
-        $kadis = $ins->arahan->pengirimJabatan;
-        Notifikasi::kirim($kadis, null, 'Instruksi prioritas tuntas', $ins->tujuan->nama.': '.$tindakLanjut, route('kepatuhan'), 'prioritas');
     }
 }

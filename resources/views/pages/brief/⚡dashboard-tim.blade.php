@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Arahan;
+use App\Models\BebasTugas;
 use App\Models\KelompokPembinaan;
 use App\Models\Laporan;
 use App\Models\RekapHarian;
@@ -77,6 +78,13 @@ new #[Title('Dashboard Tim')] class extends Component {
         return RekapHarian::where('tanggal', $this->hari->toDateString())->whereIn('user_id', $this->ids)->get()->keyBy('user_id');
     }
 
+    /** Anggota yang bebas tugas (cuti/izin/sakit disetujui) pada hari yang ditampilkan. */
+    #[Computed]
+    public function bebas()
+    {
+        return BebasTugas::disetujui()->pada($this->hari)->whereIn('user_id', $this->ids)->get()->keyBy('user_id');
+    }
+
     #[Computed]
     public function siaps()
     {
@@ -120,9 +128,15 @@ new #[Title('Dashboard Tim')] class extends Component {
         $out = [];
 
         $siap = Siap::where('tanggal', $tgl->toDateString())->where('user_id', auth()->id())->first();
-        $bSiap = Jam::batas('batas_siap', $tgl);
-        $out[] = ['SIAP saya', $siap ? 'Terkonfirmasi '.$siap->waktu->format('H.i') : (now()->gt($bSiap) ? 'Belum SIAP · '.Jam::sisa($bSiap) : 'Batas '.$bSiap->format('H.i').' · '.Jam::sisa($bSiap)),
-            $siap ? ($siap->waktu->lte($bSiap) ? 'ok' : 'telat') : (now()->gt($bSiap) ? 'telat' : 'tunggu'), route('hari-ini'), 'sun'];
+        $pemicu = Siap::perluTugas($jab) ? Siap::tugasPemicu(auth()->user(), $jab, $tgl) : null;
+        $bSiap = Siap::batasUntuk($pemicu?->created_at, $tgl);
+        if (! $siap && Siap::perluTugas($jab) && ! $pemicu) {
+            // SIAP baru muncul setelah atasan menginstruksikan / meneruskan tugas pertama
+            $out[] = ['SIAP saya', 'Menunggu tugas pertama dari '.($jab->atasan?->nama ?? 'atasan'), 'tunggu', route('hari-ini'), 'sun'];
+        } else {
+            $out[] = ['SIAP saya', $siap ? 'Terkonfirmasi '.$siap->waktu->format('H.i') : (now()->gt($bSiap) ? 'Belum SIAP · '.Jam::sisa($bSiap) : 'Batas '.$bSiap->format('H.i').' · '.Jam::sisa($bSiap)),
+                $siap ? ($siap->waktu->lte($bSiap) ? 'ok' : 'telat') : (now()->gt($bSiap) ? 'telat' : 'tunggu'), route('hari-ini'), 'sun'];
+        }
 
         $ar = Arahan::where('tanggal', $tgl->toDateString())->where('pengirim_jabatan_id', $jab->id)->first();
         $bAr = Jam::batas('batas_eselon4', $tgl);
@@ -263,8 +277,11 @@ new #[Title('Dashboard Tim')] class extends Component {
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
             <div class="b-card flex flex-col gap-1">
                 <span class="text-xs font-semibold text-muted">Konfirmasi SIAP</span>
-                <span class="text-2xl font-extrabold">{{ $siaps->count() }}<span class="text-sm font-semibold text-muted"> / {{ $n }}</span></span>
-                <span class="text-xs font-semibold {{ $warna[$ind['siap']['status']] }}">{{ $siaps->filter(fn ($s) => $s->waktu->lte(\App\Support\Jam::batas('batas_siap', $this->hari)))->count() }} tepat waktu · {{ $siaps->filter(fn ($s) => $s->statusLokasi() === 'luar' && $s->lat !== null)->count() }} luar area</span>
+                <span class="text-2xl font-extrabold">{{ $siaps->count() }}<span class="text-sm font-semibold text-muted"> / {{ $rek->filter(fn ($x) => $x->siap || $x->siap_wajib)->count() }}</span></span>
+                <span class="text-xs font-semibold {{ $warna[$ind['siap']['status']] }}">{{ $rek->where('siap_tepat', true)->count() }} tepat waktu · {{ $siaps->filter(fn ($s) => $s->statusLokasi() === 'luar' && $s->lat !== null)->count() }} luar area</span>
+                @if ($this->bebas->isNotEmpty() || $rek->where('siap', false)->where('siap_wajib', false)->isNotEmpty())
+                    <span class="text-[11px] text-muted">{{ $rek->where('siap', false)->where('siap_wajib', false)->count() }} menunggu tugas atasan · {{ $this->bebas->count() }} bebas tugas</span>
+                @endif
             </div>
             <div class="b-card flex flex-col gap-1">
                 <span class="text-xs font-semibold text-muted">Sudah melapor</span>
@@ -314,10 +331,14 @@ new #[Title('Dashboard Tim')] class extends Component {
                         </div>
                         {{-- Status (HP: kanan atas; desktop: kolom terakhir) --}}
                         <div class="flex justify-end lg:order-last lg:justify-start">
-                            @if ($r && ! $r->patuh)
+                            @if ($bt = $this->bebas[$u->id] ?? null)
+                                <span class="b-chip bg-navy-50 text-navy-900">Bebas tugas · {{ $bt->jenisLabel() }}</span>
+                            @elseif ($r && ! $r->patuh)
                                 <span class="b-chip bg-red-50 text-red-700">{{ \App\Models\KelompokPembinaan::KATEGORI[$r->kategori] ?? 'Tidak patuh' }}{{ $b['ulang'] > 1 ? ' · '.$b['ulang'].'×' : '' }}</span>
                             @elseif ($b['telat'])
                                 <span class="b-chip bg-gold-50 text-gold-800">{{ $b['telat'] }} lewat tenggat</span>
+                            @elseif (! $s && $r && ! $r->siap_wajib)
+                                <span class="b-chip bg-surface text-muted">Menunggu tugas</span>
                             @elseif (! $s)
                                 <span class="b-chip bg-surface text-muted">Belum SIAP</span>
                             @else

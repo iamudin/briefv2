@@ -111,14 +111,14 @@ new #[Title('Profil Pegawai')] class extends Component {
         if ($this->aksi === 'dialog') {
             PesanLangsung::create(['jenis' => 'dialog', 'pengirim_jabatan_id' => Akses::jabatan()->id, 'pengirim_user_id' => auth()->id(),
                 'penerima_jabatan_id' => $atasan?->id, 'isi' => $this->pesan, 'kanal' => 'brief', 'konteks' => 'Dialog kinerja: '.$this->user->name, 'tenggat' => now()->addDays(7)->toDateString()]);
-            Notifikasi::kirim($atasan, null, 'Permintaan dialog kinerja', $this->user->name.' · tenggat 7 hari', route('pesan'), 'dialog');
+            Notifikasi::tanpaWa(fn () => Notifikasi::kirim($atasan, null, 'Permintaan dialog kinerja', $this->user->name.' · tenggat 7 hari', route('pesan'), 'dialog')); // WA dari pesan langsung
             $teks = 'Permintaan dialog kinerja dikirim ke '.($atasan?->nama ?? 'atasan').' · tenggat 7 hari.';
         } else {
             PesanLangsung::create(['jenis' => $this->aksi, 'pengirim_jabatan_id' => Akses::jabatan()->id, 'pengirim_user_id' => auth()->id(),
                 'penerima_user_id' => $pejabat ? null : $this->user->id, 'penerima_jabatan_id' => $pejabat ? $jab->id : null,
                 'tembusan_jabatan_id' => $atasan && $atasan->id !== Akses::jabatan()->id ? $atasan->id : null,
                 'isi' => $this->pesan, 'kanal' => 'brief+wa', 'konteks' => 'Profil pegawai']);
-            Notifikasi::kirim($jab, $this->user, ucfirst($this->aksi).' dari '.Akses::jabatan()->nama, str($this->pesan)->limit(140), route('pesan'), $this->aksi);
+            Notifikasi::tanpaWa(fn () => Notifikasi::kirim($jab, $this->user, ucfirst($this->aksi).' dari '.Akses::jabatan()->nama, str($this->pesan)->limit(140), route('pesan'), $this->aksi)); // WA dari pesan langsung
             $teks = ucfirst($this->aksi).' terkirim'.($atasan ? ' · tembusan ke '.$atasan->nama : '').'.';
         }
         $this->sheet = false;

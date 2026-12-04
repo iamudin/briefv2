@@ -46,7 +46,8 @@ new #[Title('Semua Pegawai')] class extends Component {
             $h = $hari[$u->id] ?? null;
             $skor = (int) round($a->skor ?? 0);
             $trend = isset($w1[$u->id], $w4[$u->id]) ? (int) round($w4[$u->id] - $w1[$u->id]) : 0;
-            $today = ! $h ? 'Belum ada data hari ini' : (! $h->siap ? 'Belum SIAP' : 'SIAP'.($h->lokasi === 'luar' ? ' · luar area tanpa izin' : ($h->lokasi === 'dinas' ? ' · dinas luar' : ''))).($h && $h->siap ? ' · '.($h->laporan ? $h->laporan.' laporan' : 'belum melapor') : '');
+            $bebas = \App\Models\BebasTugas::untuk($u);
+            $today = $bebas ? 'Bebas tugas · '.$bebas->jenisLabel().' s.d. '.$bebas->sampai->translatedFormat('j M') : (! $h ? 'Belum ada data hari ini' : (! $h->siap ? ($h->siap_wajib ? 'Belum SIAP' : 'Menunggu tugas atasan') : 'SIAP'.($h->lokasi === 'luar' ? ' · luar area tanpa izin' : ($h->lokasi === 'dinas' ? ' · dinas luar' : '')))).($h && $h->siap ? ' · '.($h->laporan ? $h->laporan.' laporan' : 'belum melapor') : '');
             $st = ($h && ! $h->patuh) || $skor < 65 ? 'red' : ($skor < 80 ? 'gold' : 'green');
 
             return (object) ['u' => $u, 'skor' => $skor, 'trend' => $trend, 'today' => $today, 'st' => $st,

@@ -34,10 +34,26 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
         return Arahan::where('tanggal', today()->toDateString())->where('pengirim_jabatan_id', Akses::jabatan()->id)->with('instruksi.tujuan')->first();
     }
 
+    /** Tugas akar tiap instruksi hari ini beserta rantai penerusannya (dipantau Kadis). */
+    #[Computed]
+    public function tugasInstruksi()
+    {
+        $ids = $this->arahan?->instruksi->pluck('id') ?? collect();
+
+        return \App\Models\Tugas::whereIn('instruksi_id', $ids)->whereNull('induk_id')
+            ->with(['picJabatan.pegawai', 'picJabatan.plh', 'laporanTerakhir', 'anak.picUser', 'anak.picJabatan.pegawai', 'anak.laporanTerakhir',
+                'anak.anak.picUser', 'anak.anak.picJabatan.pegawai', 'anak.anak.laporanTerakhir', 'anak.anak.anak.picUser', 'anak.anak.anak.laporanTerakhir'])
+            ->get()->keyBy('instruksi_id');
+    }
+
     #[Computed]
     public function tujuanOpsi()
     {
-        return Jabatan::whereIn('jenjang', ['eselon3', 'jf_madya', 'eselon4', 'jf_muda'])->where('aktif', true)->orderByRaw("case jenjang when 'eselon3' then 0 when 'jf_madya' then 1 else 2 end")->orderBy('urutan')->get(['id', 'nama', 'jenjang']);
+        // Pejabat yang bebas tugas hari ini (tanpa Plh) tidak muncul sebagai penerima instruksi
+        return Jabatan::whereIn('jenjang', ['eselon3', 'jf_madya', 'eselon4', 'jf_muda'])->where('aktif', true)->with('pegawai')
+            ->orderByRaw("case jenjang when 'eselon3' then 0 when 'jf_madya' then 1 else 2 end")->orderBy('urutan')
+            ->get(['id', 'nama', 'jenjang', 'plh_user_id', 'plh_mulai', 'plh_sampai'])
+            ->reject(fn ($j) => $j->bebasTugasHariIni() !== null)->values();
     }
 
     #[Computed]
@@ -96,7 +112,7 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
         if (filled($this->pesanPendukung)) {
             PesanPendukung::updateOrCreate(['tanggal' => today()->toDateString(), 'pengirim_jabatan_id' => Akses::jabatan()->id], ['isi' => $this->pesanPendukung, 'pengirim_user_id' => auth()->id()]);
         }
-        unset($this->arahan);
+        unset($this->arahan, $this->tugasInstruksi);
         $this->mount();
         Flux::toast(variant: 'success', text: 'Arahan terkirim ke seluruh pegawai.');
     }
@@ -126,7 +142,7 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
                     <h2 class="b-h2">Instruksi prioritas</h2>
                     <span class="text-xs font-semibold text-muted">Opsional · maks. {{ \App\Models\Pengaturan::int('aturan.maks_prioritas') }}</span>
                 </div>
-                <span class="b-sub">Hanya untuk hal penting yang harus segera ditindaklanjuti. Pejabat tujuan wajib menanggapi dalam {{ \App\Models\Pengaturan::int('menit.tanggap_prioritas') }} menit dan melaporkan tindak lanjutnya.</span>
+                <span class="b-sub">Hanya untuk hal penting yang harus segera ditindaklanjuti. Pejabat tujuan wajib menanggapi dalam {{ \App\Models\Pengaturan::int('menit.tanggap_prioritas') }} menit. Instruksi menjadi tugas pejabat tujuan: dilaporkan sendiri atau diteruskan ke bawahan, lalu laporannya Anda verifikasi di Verifikasi Laporan.</span>
                 @foreach ($instruksi as $i => $it)
                     @php $ins = ! empty($it['id']) ? $a?->instruksi->firstWhere('id', $it['id']) : null; @endphp
                     <div class="flex flex-col gap-2 rounded-xl border-l-4 border-red-700 bg-red-50/50 p-3" wire:key="ins-{{ $i }}">
@@ -143,13 +159,22 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
                         <div class="flex items-center justify-between gap-2 text-xs">
                             @if ($ins)
                                 <span @class(['font-semibold', 'text-green-800' => $ins->ditanggapi_at && ! $ins->tanggapTerlambat(), 'text-red-700' => $ins->tanggapTerlambat()])>
-                                    @if ($ins->status === 'tuntas') Tuntas {{ $ins->tuntas_at->format('H.i') }}: {{ $ins->tindak_lanjut }}
+                                    @if ($ins->status === 'tuntas') Tuntas · Anda terima {{ $ins->tuntas_at->format('H.i') }}
                                     @elseif ($ins->ditanggapi_at) Ditanggapi {{ $ins->ditanggapi_at->format('H.i') }}{{ $ins->tanggapTerlambat() ? ' · terlambat' : '' }}
                                     @else Belum ditanggapi · batas {{ $ins->batas_tanggap_at->format('H.i') }} @endif
                                 </span>
                             @else <span class="text-muted">Belum dikirim</span> @endif
                             <button type="button" wire:click="hapus({{ $i }})" class="font-bold text-red-700">Hapus</button>
                         </div>
+                        @if ($ins && ($ti = $this->tugasInstruksi[$ins->id] ?? null))
+                            {{-- Pantau: diteruskan ke bawahan atau dilaporkan sendiri --}}
+                            <div class="rounded-lg bg-white px-2.5 py-2">
+                                <x-brief.jejak :tugas="$ti" />
+                                @if (\App\Models\Laporan::where('tujuan_jabatan_id', \App\Support\Akses::jabatan()->id)->where('verifikasi', 'menunggu')->whereIn('tugas_id', $ti->rantai()->pluck('id'))->exists())
+                                    <a href="{{ route('tim.verifikasi') }}" wire:navigate class="mt-1.5 inline-block text-xs font-bold text-navy-700 underline">Laporan menunggu verifikasi Anda →</a>
+                                @endif
+                            </div>
+                        @endif
                     </div>
                 @endforeach
                 @if (count($instruksi) < \App\Models\Pengaturan::int('aturan.maks_prioritas'))

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Arahan;
+use App\Models\BebasTugas;
 use App\Models\Siap;
 use App\Models\Tugas;
 use App\Support\Akses;
@@ -27,15 +28,35 @@ new #[Title('Hari Ini')] class extends Component {
         return Siap::where('user_id', auth()->id())->where('tanggal', today()->toDateString())->with('lokasiKerja')->first();
     }
 
+    /** Bebas tugas (cuti/izin/sakit) yang disetujui untuk hari ini. */
+    #[Computed]
+    public function bebas(): ?BebasTugas
+    {
+        return BebasTugas::untuk(auth()->user());
+    }
+
+    /** Tugas pertama hari ini yang diinstruksikan / diteruskan atasan (pemicu tombol SIAP). */
+    #[Computed]
+    public function pemicu(): ?Tugas
+    {
+        return Siap::tugasPemicu(auth()->user(), $this->jabatan);
+    }
+
+    /** Eselon IV & staf: SIAP baru muncul setelah tugas pertama dari atasan. */
+    public function bolehSiap(): bool
+    {
+        return ! $this->bebas && (! Siap::perluTugas($this->jabatan) || $this->pemicu !== null);
+    }
+
     #[Computed]
     public function tugas()
     {
         return Tugas::milik(auth()->user(), $this->jabatan)
             ->where('tanggal', today()->toDateString())
-            ->whereNotIn('status', ['dialihkan', 'batal'])
+            ->where('status', '!=', 'batal')
             ->where(fn ($q) => $q->whereNull('status_inisiatif')->orWhere('status_inisiatif', '!=', 'ditolak'))
-            ->with(['laporanTerakhir', 'pemberiJabatan'])
-            ->orderByRaw("case status when 'dikembalikan' then 0 when 'baru' then 1 when 'dilaporkan' then 2 else 3 end")
+            ->with(['laporanTerakhir', 'pemberiJabatan', 'anak.picUser', 'anak.picJabatan'])
+            ->orderByRaw("case status when 'dikembalikan' then 0 when 'baru' then 1 when 'dilaporkan' then 2 when 'dialihkan' then 3 else 4 end")
             ->orderBy('tenggat')->get();
     }
 
@@ -63,6 +84,12 @@ new #[Title('Hari Ini')] class extends Component {
 
             return;
         }
+        unset($this->pemicu);
+        if (! $this->bolehSiap()) {
+            Flux::toast(variant: 'warning', text: $this->bebas ? 'Anda sedang bebas tugas hari ini.' : 'Tombol SIAP muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari ini.');
+
+            return;
+        }
         $this->validate(['tujuan' => $this->dinasLuar ? 'required|min:5|max:200' : 'nullable']);
         $geo = Geo::cek($lat, $lng);
         Siap::create([
@@ -73,7 +100,7 @@ new #[Title('Hari Ini')] class extends Component {
             'lat' => $lat, 'lng' => $lng, 'akurasi_m' => $akurasi,
             'dinas_luar' => $this->dinasLuar,
             'tujuan_dinas_luar' => $this->dinasLuar ? $this->tujuan : null,
-            'terlambat' => now()->gt(Jam::batas('batas_siap')),
+            'terlambat' => now()->gt(Siap::batasUntuk($this->pemicu?->created_at)),
         ] + $geo);
         unset($this->siap);
         Flux::toast(variant: 'success', text: 'SIAP tercatat pukul '.now()->format('H.i').'. Selamat bekerja!');
@@ -83,10 +110,13 @@ new #[Title('Hari Ini')] class extends Component {
 @php
     $tugas = $this->tugas;
     $aktif = $tugas->filter(fn ($t) => $t->status_inisiatif !== 'menunggu');
-    $selesai = $aktif->filter(fn ($t) => in_array($t->status, ['dilaporkan', 'tuntas']))->count();
+    // Tugas yang diteruskan ke bawahan terhitung sudah dikerjakan
+    $selesai = $aktif->filter(fn ($t) => in_array($t->status, ['dilaporkan', 'tuntas', 'dialihkan']))->count();
     $pct = $aktif->count() ? round($selesai * 100 / $aktif->count()) : 0;
     $siap = $this->siap;
-    $batasSiap = \App\Support\Jam::batas('batas_siap');
+    $batasSiap = \App\Models\Siap::batasUntuk($this->pemicu?->created_at);
+    $bebas = $this->bebas;
+    $bolehSiap = $this->bolehSiap();
 @endphp
 
 <div>
@@ -95,8 +125,33 @@ new #[Title('Hari Ini')] class extends Component {
     <x-brief.page class="lg:grid lg:grid-cols-5 lg:items-start">
         <div class="flex flex-col gap-3 lg:col-span-2 lg:gap-5">
             {{-- SIAP --}}
+            @if ($bebas && ! $siap)
+                <section class="b-card flex items-start gap-3 border-navy-200 bg-navy-50" data-bebas-tugas>
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-navy-700"><flux:icon name="pause-circle" class="size-6" /></div>
+                    <div class="flex flex-col gap-0.5">
+                        <span class="text-[15px] font-bold text-navy-900">Anda sedang {{ mb_strtolower($bebas->jenisLabel()) }} · bebas tugas</span>
+                        <span class="text-xs text-muted">{{ $bebas->rentangTeks() }}. Hari ini Anda tidak menerima instruksi harian dan tidak dinilai.</span>
+                        <a href="{{ route('bebas-tugas') }}" wire:navigate class="mt-1 text-xs font-bold text-navy-700 underline">Lihat pengajuan</a>
+                    </div>
+                </section>
+            @elseif (! $siap && ! $bolehSiap)
+                {{-- Menunggu tugas pertama dari atasan; periksa ulang tiap 30 detik --}}
+                <section class="b-card flex items-start gap-3 border-gold-200 bg-gold-50/60" wire:poll.30s data-siap-menunggu>
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-gold-700"><flux:icon name="clock" class="size-6" /></div>
+                    <div class="flex flex-col gap-0.5">
+                        <span class="text-[15px] font-bold text-gold-800">Menunggu tugas dari {{ $this->jabatan?->atasan?->nama ?? 'atasan' }}</span>
+                        <span class="text-xs text-muted">Tombol SIAP muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari ini. Sambil menunggu, kerjakan tugas rutin dari tupoksi Anda.</span>
+                    </div>
+                </section>
+            @else
             <section class="b-card flex flex-col gap-3" x-data="briefLokasi()">
                 @if (! $siap)
+                    @if ($this->pemicu)
+                        <div class="rounded-xl bg-navy-50 px-3 py-2 text-xs text-navy-900">
+                            <b>Tugas pertama dari {{ $this->pemicu->pemberiJabatan?->nama ?? 'atasan' }}</b> · {{ $this->pemicu->created_at->format('H.i') }}<br>
+                            <span class="text-muted">{{ \Illuminate\Support\Str::limit($this->pemicu->judul, 90) }}</span>
+                        </div>
+                    @endif
                     <div class="flex items-center gap-2 text-[13px] font-semibold"
                          :class="status === 'gagal' ? 'text-gold-800' : 'text-green-800'">
                         <flux:icon name="map-pin" class="size-[18px]" />
@@ -124,7 +179,7 @@ new #[Title('Hari Ini')] class extends Component {
                         SIAP
                     </button>
                     <span class="text-[11px] text-muted">
-                        Batas SIAP {{ \App\Support\Jam::teks('batas_siap') }} · batas laporan {{ \App\Support\Jam::teks('batas_laporan') }}.
+                        Batas SIAP {{ $batasSiap->format('H.i') }} · batas laporan {{ \App\Support\Jam::teks('batas_laporan') }}.
                         @if (now()->gt($batasSiap)) <b class="text-red-700">Sudah lewat batas SIAP ({{ \App\Support\Jam::sisa($batasSiap) }}).</b> @endif
                     </span>
                 @else
@@ -139,6 +194,7 @@ new #[Title('Hari Ini')] class extends Component {
                     </div>
                 @endif
             </section>
+            @endif
 
             {{-- Arahan --}}
             <section class="flex flex-col gap-1.5 rounded-2xl bg-navy-900 p-4 text-white lg:p-5">
@@ -172,8 +228,9 @@ new #[Title('Hari Ini')] class extends Component {
 
             @forelse ($tugas as $t)
                 @php
-                    $done = in_array($t->status, ['dilaporkan', 'tuntas']);
-                    $menunggu = $t->status_inisiatif === 'menunggu';
+                    $done = in_array($t->status, ['dilaporkan', 'tuntas', 'dialihkan']);
+                    $menunggu = $t->status_inisiatif === 'menunggu' || $t->status === 'dialihkan';
+                    $ke = $t->status === 'dialihkan' ? $t->anak->where('status', '!=', 'batal')->sortByDesc('id')->first() : null;
                 @endphp
                 <a href="{{ $menunggu ? '#' : route('lapor', $t) }}" @if (! $menunggu) wire:navigate @endif
                    @class(['flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition',
@@ -189,10 +246,12 @@ new #[Title('Hari Ini')] class extends Component {
                         <div class="flex flex-wrap items-center gap-1.5">
                             <x-brief.tag :sumber="$t->sumber" />
                             <span class="text-xs text-muted">Tenggat {{ $t->tenggat }}</span>
+                            @if ($t->punyaLampiran())<span class="inline-flex items-center gap-0.5 text-xs font-semibold text-navy-700" title="{{ $t->lampiran_nama }}"><flux:icon name="paper-clip" variant="micro" class="size-3.5" />lampiran</span>@endif
                             @if ($t->dibawa_dari)<x-brief.status tone="gold">terbawa dari {{ $t->dibawa_dari->format('d/m') }}</x-brief.status>@endif
-                            @if ($menunggu)<x-brief.status tone="gold">Menunggu persetujuan atasan</x-brief.status>
+                            @if ($t->status === 'dialihkan')<x-brief.status tone="navy">Diteruskan ke {{ $ke ? $ke->picNama() : 'bawahan' }}{{ $t->selesai_at ? ' · '.$t->selesai_at->format('H.i') : '' }}</x-brief.status>
+                            @elseif ($menunggu)<x-brief.status tone="gold">Menunggu persetujuan atasan</x-brief.status>
                             @elseif ($t->status === 'dikembalikan')<x-brief.status tone="red">Dikembalikan · perbaiki laporan</x-brief.status>
-                            @elseif ($t->status === 'dilaporkan')<x-brief.status tone="navy">Menunggu verifikasi</x-brief.status>
+                            @elseif ($t->status === 'dilaporkan')<x-brief.status tone="navy">{{ $t->laporanTerakhir?->asal_laporan_id ? 'Laporan bawahan diteruskan · ' : '' }}Menunggu verifikasi</x-brief.status>
                             @elseif ($t->status === 'tuntas')<x-brief.status tone="green">Tuntas</x-brief.status>@endif
                         </div>
                     </div>

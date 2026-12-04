@@ -15,15 +15,15 @@ test('setiap halaman BRIEF dapat dibuka sesuai peran', function () {
     $this->seed(DatabaseSeeder::class);
 
     $boleh = [
-        'staf@brief.test' => ['/hari-ini', '/tupoksi', '/lapor', '/pesan', '/jadwal'],
-        'satpam@brief.test' => ['/checklist', '/pesan', '/jadwal'],
-        'kadis@brief.test' => ['/arahan/kadis', '/dashboard', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan', '/setup/progres'],
-        'kabid.pelayanan@brief.test' => ['/arahan/bidang', '/setup', '/dashboard', '/pegawai', '/hari-ini', '/setup/progres'],
+        'staf@brief.test' => ['/hari-ini', '/tupoksi', '/lapor', '/pesan', '/jadwal', '/bebas-tugas'],
+        'satpam@brief.test' => ['/checklist', '/pesan', '/jadwal', '/bebas-tugas'],
+        'kadis@brief.test' => ['/bebas-tugas', '/tim/verifikasi', '/arahan/kadis', '/dashboard', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan', '/setup/progres'],
+        'kabid.pelayanan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi', '/bebas-tugas', '/setup', '/dashboard', '/pegawai', '/hari-ini', '/setup/progres'],
         'ketua.berusaha@brief.test' => ['/tim/dashboard', '/tim/dashboard?tab=mingguan', '/tim/dashboard?tab=bulanan', '/tim/bagi-tugas', '/tim/verifikasi', '/setup', '/hari-ini', '/pegawai'],
         'kasubbag.umum@brief.test' => ['/tim/dashboard'],
         'kabid.data@brief.test' => ['/setup'],
         'ketua.sistem@brief.test' => ['/setup'],
-        'madya.perizinan@brief.test' => ['/arahan/bidang', '/tim/bagi-tugas', '/tim/verifikasi'],
+        'madya.perizinan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi'],
         'admin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/unit', '/admin/lokasi', '/admin/pengaturan', '/admin/checklist', '/admin/impor', '/setup/progres', '/hari-ini'],
         'superadmin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/audit', '/admin/proses', '/dashboard', '/kepatuhan', '/peta'],
     ];

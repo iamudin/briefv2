@@ -164,8 +164,9 @@ class EArsipService
         ]));
 
         $atasan = $jabOperator->atasan;
-        Notifikasi::kirim($atasan, $atasan->pemegang(), 'Surat masuk perlu paraf',
-            "No. Agenda {$surat->no_agenda} · {$surat->pengirim} · ".str($surat->perihal)->limit(100), route('arsip.show', $surat), 'surat');
+        // WA khusus dikirim di bawah; notifikasi ini tidak dicerminkan agar tidak ganda
+        Notifikasi::tanpaWa(fn () => Notifikasi::kirim($atasan, $atasan->pemegang(), 'Surat masuk perlu paraf',
+            "No. Agenda {$surat->no_agenda} · {$surat->pengirim} · ".str($surat->perihal)->limit(100), route('arsip.show', $surat), 'surat'));
         $this->wa->kirimKe($atasan, $atasan->isPejabat() ? null : $atasan->pemegang(), 'Surat masuk perlu paraf',
             "No. Agenda {$surat->no_agenda} · {$surat->sifatLabel()}\nDari: {$surat->pengirim}\nNo. surat: {$surat->nomor_surat}\nPerihal: ".str($surat->perihal)->limit(120),
             route('arsip.show', $surat), 'arsip_paraf', $surat);
@@ -211,8 +212,9 @@ class EArsipService
 
         $surat->update(['paraf_at' => now(), 'paraf_user_id' => $user->id, 'catatan_paraf' => $catatan, 'kadis_jabatan_id' => $kadis->id]);
 
-        Notifikasi::kirim($kadis, null, 'Surat masuk untuk didisposisi',
-            "Diparaf {$user->name} · No. Agenda {$surat->no_agenda} · {$surat->sifatLabel()} · {$surat->pengirim}", route('arsip.show', $surat), 'surat');
+        // WA khusus dikirim di bawah; notifikasi ini tidak dicerminkan agar tidak ganda
+        Notifikasi::tanpaWa(fn () => Notifikasi::kirim($kadis, null, 'Surat masuk untuk didisposisi',
+            "Diparaf {$user->name} · No. Agenda {$surat->no_agenda} · {$surat->sifatLabel()} · {$surat->pengirim}", route('arsip.show', $surat), 'surat'));
         $this->wa->kirimKe($kadis, null, 'Surat masuk untuk didisposisi',
             "Diparaf {$user->name}\nNo. Agenda {$surat->no_agenda} · {$surat->sifatLabel()}\nDari: {$surat->pengirim}\nPerihal: ".str($surat->perihal)->limit(120),
             route('arsip.show', $surat), 'arsip_kadis', $surat);
@@ -335,9 +337,10 @@ class EArsipService
     {
         foreach ($daftar as $d) {
             $d->loadMissing('keJabatan', 'keUser');
-            Notifikasi::kirim($d->ke_user_id ? null : $d->keJabatan, $d->keUser, 'Disposisi surat masuk dari '.$dari->name,
+            // WA khusus dikirim di bawah; notifikasi ini tidak dicerminkan agar tidak ganda
+            Notifikasi::tanpaWa(fn () => Notifikasi::kirim($d->ke_user_id ? null : $d->keJabatan, $d->keUser, 'Disposisi surat masuk dari '.$dari->name,
                 "{$surat->pengirim} ({$surat->sifatLabel()}) · ".str($surat->perihal)->limit(100).($d->catatan ? ' · Catatan: '.str($d->catatan)->limit(80) : ''),
-                route('arsip.show', $surat), 'surat');
+                route('arsip.show', $surat), 'surat'));
             $this->wa->kirimKe($d->ke_user_id ? null : $d->keJabatan, $d->keUser, 'Disposisi surat masuk',
                 "Dari {$dari->name}\nSurat: {$surat->pengirim} ({$surat->sifatLabel()})\nPerihal: ".str($surat->perihal)->limit(120).($d->catatan ? "\nCatatan: ".str($d->catatan)->limit(150) : ''),
                 route('arsip.show', $surat), 'disposisi', $d);

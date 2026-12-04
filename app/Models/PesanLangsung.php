@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\Tanggal;
+use App\Services\WhatsAppService;
 use App\Support\Akses;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,12 @@ class PesanLangsung extends Model
     protected function casts(): array
     {
         return ['tenggat' => Tanggal::class, 'dibaca_at' => 'datetime', 'selesai_at' => 'datetime'];
+    }
+
+    /** Pesan langsung juga dikirim ke WhatsApp penerima & tembusan dengan isi lengkap. */
+    protected static function booted(): void
+    {
+        static::created(fn (self $p) => rescue(fn () => app(WhatsAppService::class)->cerminPesan($p), report: true));
     }
 
     public function pengirimJabatan(): BelongsTo

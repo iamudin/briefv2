@@ -108,10 +108,13 @@ new #[Title('Kepatuhan Berjenjang')] class extends Component {
             'penerima_jabatan_id' => $j->id, 'tembusan_jabatan_id' => $tembusan?->id, 'isi' => $this->pesan,
             'kanal' => 'brief+wa', 'konteks' => $this->tab === 'pr' ? 'Instruksi prioritas' : 'Arahan berjenjang: '.$this->konteks,
         ]);
-        Notifikasi::kirim($j, null, ($this->jenis === 'teguran' ? 'Teguran' : 'Arahan').' dari Kepala Dinas', str($this->pesan)->limit(140), route('pesan'), $this->jenis);
-        if ($tembusan) {
-            Notifikasi::kirim($tembusan, null, 'Tembusan: '.$this->jenis.' kepada '.$j->nama, str($this->pesan)->limit(140), route('pesan'), 'tembusan');
-        }
+        // WA dikirim dari pesan langsung (isi lengkap + tembusan); notifikasi pendamping tidak dicerminkan
+        Notifikasi::tanpaWa(function () use ($j, $tembusan) {
+            Notifikasi::kirim($j, null, ($this->jenis === 'teguran' ? 'Teguran' : 'Arahan').' dari Kepala Dinas', str($this->pesan)->limit(140), route('pesan'), $this->jenis);
+            if ($tembusan) {
+                Notifikasi::kirim($tembusan, null, 'Tembusan: '.$this->jenis.' kepada '.$j->nama, str($this->pesan)->limit(140), route('pesan'), 'tembusan');
+            }
+        });
         $this->sheet = false;
         unset($this->terkirim);
         Flux::toast(variant: 'success', text: ucfirst($this->jenis).' terkirim ke '.$j->nama.($tembusan ? ' · tembusan '.$tembusan->nama : '').'.');

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\Jenjang;
 use App\Models\Arahan;
 use App\Models\AuditLog;
+use App\Models\BebasTugas;
 use App\Models\ChecklistCentang;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
@@ -49,6 +50,14 @@ class EvaluasiService
             ->with('jabatan.unit')->get();
     }
 
+    /** Penerima arahan yang sedang bertugas (tidak bebas tugas) pada tanggal tertentu. */
+    public function penerimaBertugas(?array $jabatanIds = null, ?CarbonInterface $tanggal = null): Collection
+    {
+        $bebas = BebasTugas::userIdsPada($tanggal);
+
+        return $this->penerima($jabatanIds)->whereNotIn('id', $bebas)->values();
+    }
+
     /**
      * Hitung (dan simpan) rekap per pegawai untuk satu tanggal.
      * Untuk hari ini dihitung sampai jam sekarang: kategori "belum SIAP"
@@ -59,15 +68,24 @@ class EvaluasiService
         $tgl = Carbon::parse(($tanggal ?? now())->toDateString());
         $d = $tgl->toDateString();
         $isToday = $tgl->isToday();
-        $lewatSiap = ! $isToday || now()->gte(Jam::batas('batas_siap', $tgl));
         $lewatLapor = ! $isToday || now()->gte(Jam::batas('batas_laporan', $tgl));
 
-        $users = $this->penerima();
+        // Pegawai bebas tugas (cuti/izin/sakit disetujui) dikecualikan dari penilaian hari itu
+        $bebas = BebasTugas::userIdsPada($d);
+        if ($bebas->isNotEmpty()) {
+            RekapHarian::where('tanggal', $d)->whereIn('user_id', $bebas)->delete();
+        }
+        $users = $this->penerima()->whereNotIn('id', $bebas)->values();
         $holder = $users->filter(fn ($u) => $u->jabatan->isPejabat())->mapWithKeys(fn ($u) => [$u->jabatan_id => $u->id]);
 
         $siaps = Siap::where('tanggal', $d)->get()->keyBy('user_id');
 
-        $tugas = Tugas::where('tanggal', $d)->aktif()->get(['id', 'pic_user_id', 'pic_jabatan_id', 'status', 'tepat_waktu', 'sumber']);
+        // Eselon IV & staf: SIAP baru wajib setelah tugas pertama dari atasan; batasnya ikut jam tugas itu datang
+        $pemicu = $this->pemicuSiap($d, $holder);
+
+        // Tugas yang diteruskan ke bawahan terhitung sudah dikerjakan penerusnya (tepat waktu bila diteruskan sebelum tenggat)
+        $tugas = Tugas::where('tanggal', $d)->where(fn ($q) => $q->aktif()->orWhere('status', 'dialihkan'))
+            ->get(['id', 'pic_user_id', 'pic_jabatan_id', 'status', 'tepat_waktu', 'sumber']);
         $perUser = [];
         foreach ($tugas as $t) {
             $uid = $t->pic_user_id ?? ($holder[$t->pic_jabatan_id] ?? null);
@@ -76,7 +94,7 @@ class EvaluasiService
             }
             $perUser[$uid] ??= ['total' => 0, 'tuntas' => 0, 'tepat' => 0, 'inisiatif' => 0];
             $perUser[$uid]['total']++;
-            if (in_array($t->status, ['tuntas', 'dilaporkan']) && $t->tepat_waktu !== null) {
+            if (in_array($t->status, ['tuntas', 'dilaporkan', 'dialihkan']) && $t->tepat_waktu !== null) {
                 $perUser[$uid]['tuntas']++;
             }
             if ($t->tepat_waktu) {
@@ -91,17 +109,19 @@ class EvaluasiService
             ->groupBy('user_id')->get()->keyBy('user_id');
         $cek = ChecklistCentang::where('tanggal', $d)->select('user_id', DB::raw('count(*) as n'))->groupBy('user_id')->pluck('n', 'user_id');
 
-        $batasSiap = Jam::batas('batas_siap', $tgl);
         $rows = collect();
         foreach ($users as $u) {
             $s = $siaps[$u->id] ?? null;
+            $wajib = ! Siap::perluTugas($u->jabatan) || isset($pemicu[$u->id]) || $s !== null;
+            $batasSiap = Siap::batasUntuk($pemicu[$u->id] ?? null, $tgl);
+            $lewatSiap = ! $isToday || now()->gte($batasSiap);
             $t = $perUser[$u->id] ?? ['total' => 0, 'tuntas' => 0, 'tepat' => 0, 'inisiatif' => 0];
             $nLap = (int) ($lap[$u->id]->n ?? 0) + ($u->jabatan->jenjang === Jenjang::Pendukung ? (int) ($cek[$u->id] ?? 0) : 0);
             $nBukti = (int) ($lap[$u->id]->b ?? 0);
             $lokasi = $s ? $s->statusLokasi() : null;
 
             $kategori = null;
-            if (! $s && $lewatSiap) {
+            if (! $s && $wajib && $lewatSiap) {
                 $kategori = 'siap';
             } elseif ($s && $lokasi === 'luar' && $s->lat !== null) {
                 $kategori = 'area';
@@ -112,6 +132,8 @@ class EvaluasiService
             $skor = 0;
             if ($s) {
                 $skor += $s->waktu->lte($batasSiap) ? 30 : 20;
+            } elseif (! $wajib) {
+                $skor += 30; // belum ada tugas dari atasan: SIAP tidak dapat dilakukan, tidak mengurangi skor
             }
             if ($nLap > 0) {
                 $skor += 30;
@@ -128,6 +150,7 @@ class EvaluasiService
                 'unit_id' => $u->jabatan->unit_id,
                 'siap' => (bool) $s,
                 'siap_tepat' => $s ? $s->waktu->lte($batasSiap) : false,
+                'siap_wajib' => $wajib,
                 'lokasi' => $lokasi,
                 'tugas_total' => $t['total'],
                 'tugas_tuntas' => $t['tuntas'],
@@ -147,6 +170,25 @@ class EvaluasiService
         }
 
         return $rows;
+    }
+
+    /**
+     * Jam tugas pertama dari atasan (pemicu SIAP) per pegawai pada suatu tanggal.
+     *
+     * @param  Collection|array  $holder  jabatan_id pejabat => user_id pemegangnya
+     * @return array<int, CarbonInterface> user_id => created_at tugas pertama
+     */
+    public function pemicuSiap(string $tanggal, Collection|array $holder): array
+    {
+        $pemicu = [];
+        foreach (Tugas::where('tanggal', $tanggal)->pemicuSiap()->get(['pic_user_id', 'pic_jabatan_id', 'created_at']) as $t) {
+            $uid = $t->pic_user_id ?? ($holder[$t->pic_jabatan_id] ?? null);
+            if ($uid && (! isset($pemicu[$uid]) || $t->created_at->lt($pemicu[$uid]))) {
+                $pemicu[$uid] = $t->created_at;
+            }
+        }
+
+        return $pemicu;
     }
 
     /** Pastikan rekap hari ini mutakhir (dipanggil saat dashboard dibuka). */
@@ -169,6 +211,7 @@ class EvaluasiService
         $r = $this->rekapQuery($dari, $sampai, $jabatanIds)->toBase()->selectRaw("
             count(*) as n,
             sum(case when siap then 1 else 0 end) as siap,
+            sum(case when siap or siap_wajib then 1 else 0 end) as siap_wajib,
             sum(case when laporan > 0 then 1 else 0 end) as lapor,
             sum(tugas_total) as tugas, sum(tugas_tepat) as tepat,
             sum(case when siap and lokasi in ('radius','dinas') then 1 else 0 end) as lok,
@@ -178,7 +221,7 @@ class EvaluasiService
         [$arA, $arB] = $this->arahanTepat($dari, $sampai, $jabatanIds);
 
         $raw = [
-            'siap' => [(int) $r->siap, (int) $r->n],
+            'siap' => [(int) $r->siap, (int) $r->siap_wajib],
             'lapor' => [(int) $r->lapor, (int) $r->n],
             'tuntas' => [(int) $r->tepat, (int) $r->tugas],
             'arahan' => [$arA, $arB],
@@ -202,17 +245,39 @@ class EvaluasiService
         return $out;
     }
 
-    /** Jumlah (tepat waktu, seharusnya) arahan pejabat jenjang III & IV dalam rentang. */
+    /**
+     * Jumlah (tepat waktu, seharusnya) arahan pejabat jenjang III & IV dalam rentang.
+     * Hari ketika pemegang jabatan bebas tugas (tanpa Plh) tidak dihitung.
+     */
     public function arahanTepat(CarbonInterface $dari, CarbonInterface $sampai, ?array $jabatanIds = null): array
     {
         $pejabat = Jabatan::whereIn('jenjang', ['eselon3', 'jf_madya', 'eselon4', 'jf_muda'])->where('aktif', true)
             ->whereHas('pegawai', fn ($q) => $q->where('aktif', true))
-            ->when($jabatanIds !== null, fn ($q) => $q->whereIn('id', $jabatanIds))->pluck('id');
-        $hari = collect(CarbonPeriod::create($dari, min($sampai, now())))->filter(fn ($t) => Jam::hariKerja($t))->count();
-        $tepat = Arahan::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])
-            ->whereIn('pengirim_jabatan_id', $pejabat)->where('terlambat', false)->count();
+            ->when($jabatanIds !== null, fn ($q) => $q->whereIn('id', $jabatanIds))
+            ->with(['pegawai' => fn ($q) => $q->where('aktif', true)->select('id', 'jabatan_id')])->get(['id', 'plh_user_id']);
+        $hariKerja = collect(CarbonPeriod::create($dari, min($sampai, now())))->filter(fn ($t) => Jam::hariKerja($t))
+            ->map(fn ($t) => $t->toDateString())->values();
 
-        return [$tepat, $pejabat->count() * max(1, $hari)];
+        // (jabatan, tanggal) ketika pemegangnya bebas tugas & tidak ada Plh -> dikecualikan
+        $libur = [];
+        $pemegang = $pejabat->filter(fn ($j) => ! $j->plh_user_id)->mapWithKeys(fn ($j) => [$j->pegawai->first()?->id => $j->id])->filter();
+        if ($pemegang->isNotEmpty()) {
+            foreach (BebasTugas::disetujui()->whereIn('user_id', $pemegang->keys())->beririsan($dari->toDateString(), $sampai->toDateString())->get() as $b) {
+                foreach ($hariKerja as $d) {
+                    if ($d >= $b->mulai->toDateString() && $d <= $b->sampai->toDateString()) {
+                        $libur[$pemegang[$b->user_id].'|'.$d] = true;
+                    }
+                }
+            }
+        }
+
+        $tepat = Arahan::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])
+            ->whereIn('pengirim_jabatan_id', $pejabat->pluck('id'))->where('terlambat', false)
+            ->get(['pengirim_jabatan_id', 'tanggal'])
+            ->reject(fn ($a) => isset($libur[$a->pengirim_jabatan_id.'|'.$a->tanggal->toDateString()]))->count();
+        $seharusnya = $pejabat->count() * max(1, $hariKerja->count()) - count($libur);
+
+        return [$tepat, max(0, $seharusnya)];
     }
 
     /** Skor lima nilai BRIEF (0–100). */
