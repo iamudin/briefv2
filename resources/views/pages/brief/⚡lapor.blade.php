@@ -38,7 +38,6 @@ new #[Title('Lapor Tugas')] class extends Component {
             $jab = Akses::jabatan();
             $milik = $tugas->pic_user_id ? $tugas->pic_user_id === auth()->id() : ($jab && $tugas->pic_jabatan_id === $jab->id);
             abort_unless($milik, 403);
-            abort_if($tugas->status_inisiatif === 'menunggu', 403, 'Tugas inisiatif belum disetujui atasan.');
             abort_if($tugas->status === 'dialihkan', 403, 'Tugas ini sudah diteruskan ke bawahan. Laporannya diteruskan ke atasan lewat Verifikasi Laporan.');
             $this->tugas = $tugas;
         } else {
@@ -149,6 +148,11 @@ new #[Title('Lapor Tugas')] class extends Component {
 
             return;
         }
+        if ($this->tugas->inisiatifLewat()) {
+            Flux::toast(variant: 'warning', text: 'Tugas inisiatif hanya dapat dilaporkan pada hari dibuat.');
+
+            return;
+        }
         $this->validate([
             'hasil' => 'required|min:5|max:2000',
             'statusHasil' => 'required|in:tuntas,sebagian,kendala',
@@ -214,12 +218,13 @@ new #[Title('Lapor Tugas')] class extends Component {
             $menunggu = $this->laporanMenunggu;
             $tuntas = $tugas->status === 'tuntas';
             $sebelumnya = $tugas->laporans()->with('buktis')->get()->reject(fn ($l) => $menunggu && $l->id === $menunggu->id);
-            $formBaru = ! $menunggu && ! $tuntas;
+            $lewat = ! $menunggu && ! $tuntas && $tugas->inisiatifLewat(); // inisiatif hanya berlaku pada hari dibuat
+            $formBaru = ! $menunggu && ! $tuntas && ! $lewat;
             $sisaBukti = $revisi ? max(0, \App\Services\TugasService::MAKS_BUKTI - $menunggu->buktis->whereNotIn('id', $hapusBuktiLama)->count()) : \App\Services\TugasService::MAKS_BUKTI;
         @endphp
         <x-brief.hero :kicker="'Tenggat '.$tugas->tenggat.' · batas lapor '.\App\Support\Jam::teks('batas_laporan')" :title="$tugas->judul" :back="route('lapor')"
-            :badge="$tuntas ? 'Tuntas ✓' : ($menunggu ? ($revisi ? 'Revisi laporan' : 'Menunggu verifikasi') : (now()->gt($tenggat) ? 'Lewat tenggat' : \App\Support\Jam::sisa($tenggat)))"
-            :tone="$tuntas ? 'green' : ($menunggu ? 'navy' : (now()->gt($tenggat) ? 'red' : 'gold'))" />
+            :badge="$lewat ? 'Sudah lewat' : ($tuntas ? 'Tuntas ✓' : ($menunggu ? ($revisi ? 'Revisi laporan' : 'Menunggu verifikasi') : (now()->gt($tenggat) ? 'Lewat tenggat' : \App\Support\Jam::sisa($tenggat))))"
+            :tone="$lewat ? 'red' : ($tuntas ? 'green' : ($menunggu ? 'navy' : (now()->gt($tenggat) ? 'red' : 'gold')))" />
 
         <x-brief.page class="lg:grid lg:grid-cols-5 lg:items-start" x-data="briefLokasi()">
             <div class="flex flex-col gap-3 lg:col-span-3 lg:gap-5">
@@ -239,7 +244,9 @@ new #[Title('Lapor Tugas')] class extends Component {
                     </a>
                 @endif
 
-                @if (($menunggu && ! $revisi) || ($tuntas && ! $menunggu))
+                @if ($lewat)
+                    <x-brief.kosong icon="clock" judul="Tugas inisiatif ini sudah lewat" data-inisiatif-lewat>Tugas inisiatif hanya dapat dilaporkan pada hari dibuat ({{ $tugas->tanggal->translatedFormat('j F Y') }}). Bila masih dikerjakan, tambahkan lagi sebagai inisiatif hari ini di Tupoksi Saya.</x-brief.kosong>
+                @elseif (($menunggu && ! $revisi) || ($tuntas && ! $menunggu))
                     {{-- Laporan yang sudah dikirim: tetap dapat dilihat beserta buktinya --}}
                     @php
                         $lap = $menunggu ?? $tugas->laporans()->where('verifikasi', 'diterima')->with('buktis', 'verifikatorUser', 'lokasiKerja')->first();

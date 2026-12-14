@@ -257,7 +257,7 @@ new #[Title('Master Pegawai')] class extends Component {
                     @endforeach
                 </select>
                 @if ($jabSel && $jabSel->isPejabat() && ($h = $jabSel->pegawai->firstWhere('aktif', true)) && $h->id !== $editId)
-                    <p class="mt-1 rounded-lg bg-gold-50 px-2.5 py-1.5 text-xs text-gold-800">Jabatan pejabat hanya satu pemegang. {{ $h->name }} akan dilepas dari jabatan ini. Setup, arahan, verifikasi, dan riwayat teguran tetap melekat pada jabatan dan terlihat oleh pemegang baru.</p>
+                    <p class="mt-1 rounded-lg bg-gold-50 px-2.5 py-1.5 text-xs text-gold-800">Jabatan pejabat hanya satu pemegang. {{ $h->name }} akan dilepas dari jabatan ini. Tupoksi, arahan, verifikasi, dan riwayat teguran tetap melekat pada jabatan dan terlihat oleh pemegang baru.</p>
                 @endif
             </div>
             <div><label class="b-label">TMT jabatan</label><input wire:model="form.mulai" type="date" class="b-input"></div>

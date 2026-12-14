@@ -24,7 +24,7 @@ new #[Title('Master Jabatan')] class extends Component {
     #[Computed]
     public function list()
     {
-        return Jabatan::with('unit', 'atasan', 'pegawai', 'plh', 'setups')
+        return Jabatan::with('unit', 'atasan', 'pegawai', 'plh')->withCount(['tupoksi' => fn ($q) => $q->where('status', 'aktif')])
             ->when($this->jenjang, fn ($q) => $q->where('jenjang', $this->jenjang))
             ->when($this->cari, fn ($q) => $q->where('nama', 'like', "%{$this->cari}%"))
             ->orderBy('urutan')->get()->groupBy(fn ($j) => $j->unit->nama);
@@ -105,14 +105,14 @@ new #[Title('Master Jabatan')] class extends Component {
             <input wire:model.live.debounce.300ms="cari" class="b-input" placeholder="Cari nama jabatan">
             <select wire:model.live="jenjang" class="b-input"><option value="">Semua jenjang</option>@foreach (\App\Enums\Jenjang::options() as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach</select>
         </div>
-        <p class="text-xs text-muted">Data yang melekat pada pejabat (setup F1–F6, arahan, instruksi, verifikasi, teguran, pesan) disimpan pada <b>jabatan</b>, sehingga tetap terlihat oleh pejabat berikutnya. Data staf (SIAP, tugas, laporan) melekat pada pegawai.</p>
+        <p class="text-xs text-muted">Data yang melekat pada pejabat (tupoksi, arahan, instruksi, verifikasi, teguran, pesan) disimpan pada <b>jabatan</b>, sehingga tetap terlihat oleh pejabat berikutnya. Data staf (SIAP, tugas, laporan) melekat pada pegawai.</p>
         @foreach ($this->list as $unit => $rows)
             <section class="overflow-x-auto rounded-2xl border border-line bg-white">
                 <div class="border-b border-line bg-surface px-3 py-2 text-xs font-bold">{{ $unit }}</div>
                 <table class="b-table min-w-[760px]">
                     <tbody>
                         @foreach ($rows as $j)
-                            @php $s = $j->setups->first(); $h = $j->pegawai->where('aktif', true); @endphp
+                            @php $h = $j->pegawai->where('aktif', true); @endphp
                             <tr wire:key="j-{{ $j->id }}" @class(['opacity-50' => ! $j->aktif])>
                                 <td class="w-[34%]"><div class="font-bold">{{ $j->nama }}</div><div class="text-xs text-muted">{{ $j->jenjang->label() }}{{ $j->eselon ? ' · '.$j->eselon : '' }}{{ $j->kode ? ' · '.$j->kode : '' }}</div></td>
                                 <td class="text-xs">Atasan: {{ $j->atasan?->nama ?? '—' }}</td>
@@ -120,7 +120,7 @@ new #[Title('Master Jabatan')] class extends Component {
                                     @if ($j->isPejabat()) {{ $h->first()?->name ?? 'Kosong' }} @else {{ $h->count() }} pegawai @endif
                                     @if ($j->plhAktif())<br><x-brief.status tone="gold">Plh: {{ $j->plh?->name }}</x-brief.status>@endif
                                 </td>
-                                <td class="text-xs">@if ($j->isPejabat() && $j->jenjang->value !== 'kadis') Setup: {{ $s ? $s->statusLabel() : 'belum' }} @endif</td>
+                                <td class="text-xs">@if ($j->aktif && $j->jenjang->value !== 'kadis')<a href="{{ route('admin.tupoksi', ['jabatan' => $j->id]) }}" wire:navigate class="font-bold text-navy-700 underline">Tupoksi: {{ $j->tupoksi_count ?: 'belum ada' }}</a>@endif</td>
                                 <td class="text-right"><button wire:click="ubah({{ $j->id }})" class="text-xs font-bold text-green-600">Ubah</button></td>
                             </tr>
                         @endforeach

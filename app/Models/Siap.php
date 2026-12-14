@@ -27,13 +27,12 @@ class Siap extends Model
     }
 
     /**
-     * Eselon IV / Ketua Tim dan staf: tombol SIAP baru muncul setelah atasan
-     * menginstruksikan / meneruskan tugas pertama hari itu. Jenjang lain (Eselon III,
-     * tim pendukung lewat Checklist) tetap SIAP tanpa menunggu tugas.
+     * Eselon IV / Ketua Tim, staf, dan tim pendukung: tombol SIAP baru muncul setelah atasan
+     * menginstruksikan / meneruskan tugas pertama hari itu. Eselon III tetap SIAP tanpa menunggu tugas.
      */
     public static function perluTugas(?Jabatan $jabatan): bool
     {
-        return in_array($jabatan?->jenjang, [Jenjang::Eselon4, Jenjang::JfMuda, Jenjang::Staf], true);
+        return in_array($jabatan?->jenjang, [Jenjang::Eselon4, Jenjang::JfMuda, Jenjang::Staf, Jenjang::Pendukung], true);
     }
 
     /** Tugas pertama dari atasan (pemicu SIAP) milik pengguna pada tanggal tertentu. */

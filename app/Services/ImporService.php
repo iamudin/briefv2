@@ -29,7 +29,7 @@ use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
  *
  * Kunci: jabatan dicocokkan dengan kode_jabatan (atau "ID-<n>" hasil ekspor),
  * pegawai dicocokkan dengan NIP lalu email. Impor bersifat tambah/perbarui;
- * data jabatan (setup, arahan, riwayat) tidak pernah dihapus.
+ * data jabatan (tupoksi, arahan, riwayat) tidak pernah dihapus.
  */
 class ImporService
 {
@@ -556,7 +556,7 @@ class ImporService
             ['2. Kode jabatan adalah kunci. Gunakan KADIS untuk Kepala Dinas dan SEKRETARIS untuk Sekretaris.'],
             ['   Kode "ID-<angka>" berasal dari ekspor sistem untuk jabatan yang belum berkode; biarkan apa adanya.'],
             ['3. Jenjang: kadis, eselon3, jf_madya, eselon4, jf_muda (Ketua Tim), staf, pendukung.'],
-            ['4. Data pejabat (setup, arahan, teguran) melekat pada jabatan. Mengganti pegawai di jabatan pejabat = mutasi; riwayat jabatan tetap.'],
+            ['4. Data pejabat (tupoksi, arahan, teguran) melekat pada jabatan. Mengganti pegawai di jabatan pejabat = mutasi; riwayat jabatan tetap.'],
             ['5. Satu jabatan pejabat hanya boleh satu pegawai aktif. Jabatan staf boleh banyak pegawai.'],
             ['6. Format sel NIP harus TEKS (18 digit) agar digit terakhir tidak hilang.'],
             ['7. Impor bersifat tambah/perbarui: pegawai dicocokkan dengan NIP, lalu email. Tidak ada data yang dihapus.'],

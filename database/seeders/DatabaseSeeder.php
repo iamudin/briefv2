@@ -19,8 +19,8 @@ class DatabaseSeeder extends Seeder
         $struktur->run();
         $this->command?->info('Struktur, jabatan, dan 105 pegawai dibuat.');
 
-        (new SetupSeeder)->run($struktur);
-        $this->command?->info('Setup jabatan (F1–F6) contoh dibuat.');
+        (new TupoksiSeeder)->run($struktur);
+        $this->command?->info('Tupoksi contoh per jabatan dibuat.');
 
         (new RiwayatSeeder)->run($struktur);
         $this->command?->info('Riwayat 30 hari kerja dan kondisi hari ini dibuat.');

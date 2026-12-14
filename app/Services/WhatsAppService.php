@@ -38,12 +38,12 @@ class WhatsAppService
      */
     public const KATEGORI = [
         'pengingat' => ['Pengingat (bagi tugas, SIAP, laporan)', ['pengingat', 'pengingat_bagi', 'pengingat_siap']],
-        'tugas' => ['Tugas, arahan & instruksi prioritas', ['tugas', 'arahan', 'prioritas', 'inisiatif']],
+        'tugas' => ['Tugas, arahan & instruksi prioritas', ['tugas', 'arahan', 'prioritas']],
         'verifikasi' => ['Verifikasi laporan', ['verifikasi']],
         'pesan' => ['Pesan langsung (teguran, arahan, dialog, undangan)', ['pesan', 'teguran', 'dialog', 'undangan', 'tembusan']],
         'bebas_tugas' => ['Bebas tugas (cuti / izin / sakit)', ['bebas_tugas']],
         'surat' => ['E-Arsip (paraf, disposisi, balasan)', ['surat', 'arsip_paraf', 'arsip_kadis', 'disposisi']],
-        'lainnya' => ['Lainnya (setup jabatan, evaluasi, Plh, dll.)', []],
+        'lainnya' => ['Lainnya (evaluasi, Plh, dll.)', []],
     ];
 
     public static function kategoriJenis(string $jenis): string

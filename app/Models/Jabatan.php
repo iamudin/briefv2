@@ -7,7 +7,6 @@ use App\Enums\Jenjang;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 
 class Jabatan extends Model
@@ -50,15 +49,10 @@ class Jabatan extends Model
         return $this->belongsTo(User::class, 'plh_user_id');
     }
 
-    public function setups(): HasMany
+    /** Butir tupoksi jabatan ini (aktif & nonaktif; yang diarsipkan tidak ikut). */
+    public function tupoksi(): HasMany
     {
-        return $this->hasMany(SetupJabatan::class)->orderByDesc('versi');
-    }
-
-    /** Setup yang berlaku (versi terbaru yang disetujui). */
-    public function setupAktif(): HasOne
-    {
-        return $this->hasOne(SetupJabatan::class)->where('status', 'disetujui')->latestOfMany('versi');
+        return $this->hasMany(ButirTugasRutin::class, 'pic_jabatan_id')->where('status', '!=', 'arsip')->orderBy('urutan')->orderBy('id');
     }
 
     public function riwayat(): HasMany

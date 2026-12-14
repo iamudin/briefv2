@@ -132,10 +132,11 @@ class ProsesService
 
     public function tutupHari(): string
     {
+        $inisiatif = $this->tugas->tutupInisiatif(now());
         $n = $this->tugas->bawaKeBesok(now());
         $this->eval->hitungRekap(now());
 
-        return $this->catat('tutup', "$n tugas terbawa ke hari kerja berikutnya");
+        return $this->catat('tutup', "$n tugas terbawa ke hari kerja berikutnya".($inisiatif ? ", $inisiatif inisiatif tidak dilaporkan ditutup" : ''));
     }
 
     /** Retensi data lokasi: koordinat mentah dihapus setelah N hari (status rekap tetap). */

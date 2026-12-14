@@ -6,7 +6,6 @@ use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
 use App\Models\PesanLangsung;
-use App\Models\SetupJabatan;
 use App\Models\Siap;
 use App\Models\Tugas;
 use App\Models\User;
@@ -110,16 +109,17 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     expect($aktif())->toBe(1)
         ->and(Tugas::where('pic_user_id', $staf->id)->where('tanggal', $hari)->where('butir_rutin_id', $butirKondisional->id)->count())->toBe(1);
 
-    // 5. Ketua Tim memverifikasi dan menyetujui inisiatif
+    // 5. Inisiatif staf langsung aktif tanpa persetujuan; Ketua Tim memverifikasi laporan
+    Livewire::test('pages::brief.tupoksi')->set('uraian', 'Susun panduan uji inisiatif')->call('tambahInisiatif')->assertHasNoErrors();
+    $inisiatif = Tugas::where('pic_user_id', $staf->id)->where('judul', 'Susun panduan uji inisiatif')->sole();
+    expect(Tugas::whereKey($inisiatif->id)->aktif()->exists())->toBeTrue();
     sebagai('ketua.berusaha@brief.test');
-    $inisiatif = Tugas::where('pic_user_id', $staf->id)->where('status_inisiatif', 'menunggu')->first();
     Livewire::test('pages::brief.verifikasi')
         ->call('putuskan', $laporan->id, 'dikembalikan')->assertHasErrors()   // wajib catatan
         ->call('putuskan', $laporan->id, 'diterima')
-        ->call('inisiatifPutus', $inisiatif->id, true);
+        ->assertDontSee('Usulan tugas inisiatif');
     expect($tugasStaf->fresh()->status)->toBe('tuntas')
-        ->and($laporan->fresh()->verifikator_jabatan_id)->toBe($ktBer->id)
-        ->and($inisiatif->fresh()->status_inisiatif)->toBe('disetujui');
+        ->and($laporan->fresh()->verifikator_jabatan_id)->toBe($ktBer->id);
 
     // 6. Kadis menegur Kabid Pelayanan (melekat pada jabatan)
     sebagai('kadis@brief.test');
@@ -137,13 +137,13 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     expect($baru->fresh()->jabatan_id)->toBe($kbPel->id)
         ->and($lama->fresh()->jabatan_id)->toBeNull();
 
-    // Pejabat baru melihat riwayat arahan, setup, dan teguran jabatan pendahulunya
+    // Pejabat baru melihat riwayat arahan, fungsi unit, dan teguran jabatan pendahulunya
     sebagai($baru->email);
     expect(Akses::jabatan()->id)->toBe($kbPel->id);
     $riwayat = Arahan::where('pengirim_jabatan_id', $kbPel->id)->where('tanggal', '<', $hari)->count();
     expect($riwayat)->toBeGreaterThan(10)
         ->and(PesanLangsung::masuk()->where('isi', 'Uji teguran jabatan.')->exists())->toBeTrue()
-        ->and($kbPel->setupAktif)->not->toBeNull();
+        ->and($kbPel->fresh()->fungsi)->not->toBeEmpty();
     $this->get('/tim/bagi-tugas')->assertOk()->assertSee('Riwayat arahan');
     $this->get('/arahan/bidang')->assertRedirect('/tim/bagi-tugas');
 
@@ -159,30 +159,15 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     $this->get('/tim/bagi-tugas')->assertOk();
     $this->get('/tim/verifikasi')->assertOk();
 
-    // 9. Setup: Ketua Tim Data & Sistem (belum mulai) mengisi F1–F6, Kabid Data menyetujui
-    sebagai('ketua.sistem@brief.test');
-    $ktSis = Jabatan::where('nama', 'Ketua Tim Data & Sistem')->first();
-    $picStaf = $ktSis->bawahan()->first()->id;
-    $c = Livewire::test('pages::brief.setup')
-        ->set('dasar', 'SK Penempatan No. 1/2026')->call('lanjut')
-        ->call('lanjut')
-        ->set('fungsi', 'Mengelola data dan sistem informasi perizinan.')
-        ->set('butir', [
-            ['uraian' => 'Pemeliharaan server', 'frekuensi' => 'harian', 'hari' => null, 'output' => 'Log', 'pic' => $picStaf, 'tenggat' => '14.30', 'rhk' => '1'],
-            ['uraian' => 'Cadangan data', 'frekuensi' => 'mingguan', 'hari' => 5, 'output' => 'Berkas cadangan', 'pic' => $picStaf, 'tenggat' => '14.30', 'rhk' => '1'],
-            ['uraian' => 'Validasi data', 'frekuensi' => 'harian', 'hari' => null, 'output' => 'Data valid', 'pic' => $picStaf, 'tenggat' => '14.00', 'rhk' => '1'],
-        ])->call('lanjut')
-        ->set('rhk', [['atasan' => 'Tertanganinya pengaduan', 'saya' => 'Tersedianya sistem andal', 'indikator' => 'Uptime', 'target' => '99%']])->call('lanjut')
-        ->call('lanjut')
-        ->call('lanjut')->assertHasNoErrors();
-    $setup = SetupJabatan::where('jabatan_id', $ktSis->id)->first();
-    expect($setup->status)->toBe('diajukan')->and($setup->butir()->count())->toBe(3);
-
-    sebagai('kabid.data@brief.test');
-    Livewire::test('pages::brief.setup-tinjau', ['setup' => $setup])->call('setujui');
-    expect($setup->fresh()->status)->toBe('disetujui');
-
-    // Tugas rutin staf Tim Data & Sistem kini dapat terbit
-    $n = app(TugasService::class)->terbitkanRutin(today()->isWeekend() ? today()->next('Monday') : today());
-    expect($n)->toBeGreaterThan(0);
+    // 9. Tupoksi Tim Data & Sistem (belum ada) diisi admin, langsung berlaku tanpa persetujuan
+    $jabStaf = Jabatan::where('nama', 'Ketua Tim Data & Sistem')->first()->bawahan()->first();
+    $kerja = today()->isWeekend() ? today()->next('Monday') : today();
+    app(TugasService::class)->terbitkanRutin($kerja);
+    $rutin = fn () => Tugas::where('pic_jabatan_id', $jabStaf->id)->where('sumber', 'rutin')->where('tanggal', $kerja->toDateString())->count();
+    expect($rutin())->toBe(0);
+    sebagai('admin@brief.test');
+    Livewire::test('pages::admin.tupoksi')->call('buka', $jabStaf->id)
+        ->set('form.uraian', 'Pemeliharaan server')->set('form.output', 'Log')->call('simpan')->assertHasNoErrors();
+    app(TugasService::class)->terbitkanRutin($kerja);
+    expect($rutin())->toBe($jabStaf->pegawai()->where('aktif', true)->count())->toBeGreaterThan(0);
 })->skip(fn () => today()->isWeekend(), 'Data hari ini hanya dibuat pada hari kerja.');

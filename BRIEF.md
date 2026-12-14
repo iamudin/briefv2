@@ -27,7 +27,7 @@ Proses dapat juga dijalankan manual: menu **Proses Terjadwal** (Super Admin) ata
 2. Masuk sebagai Super Admin → **Master Data → Impor Data** → unduh **Templat kosong** (atau **Data saat ini** untuk diedit).
 3. Isi sheet **Struktur** (unit & jabatan, kunci = `kode_jabatan`; wajib `KADIS` dan `SEKRETARIS`) lalu sheet **Pegawai** (kunci = NIP, lalu email; format sel NIP = Teks).
 4. Unggah → periksa pratinjau per baris (galat merah wajib diperbaiki) → isi kata sandi awal akun baru → **Terapkan**.
-5. Atur titik **Lokasi & Radius** dan **Checklist Pendukung**; setiap pejabat lalu mengisi **Formulir Setup F1–F6**.
+5. Atur titik **Lokasi & Radius** dan tupoksi tiap jabatan di **Master Data → Tupoksi** (filter *Belum ada tupoksi* menunjukkan yang belum diisi).
 
 Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan pejabat dicatat sebagai mutasi (riwayat jabatan + No. SK); opsi "nonaktifkan pegawai yang tidak ada di berkas" tersedia untuk sinkron penuh.
 
@@ -48,8 +48,8 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 
 ## Aturan kepemilikan data
 
-* **Pejabat (Kadis, Eselon III, JF Madya, Eselon IV, Ketua Tim): data melekat pada `jabatan_id`** — setup F1–F6, arahan, instruksi prioritas, verifikasi, teguran/pesan, notifikasi, dan tugas yang ditujukan ke jabatan. Pejabat pengganti (mutasi) atau Plh langsung melihat seluruh riwayat jabatan.
-* **Staf & pendukung: data melekat pada `user_id`** — SIAP, tugas, laporan, checklist, rekap harian.
+* **Pejabat (Kadis, Eselon III, JF Madya, Eselon IV, Ketua Tim): data melekat pada `jabatan_id`** — tupoksi, arahan, instruksi prioritas, verifikasi, teguran/pesan, notifikasi, dan tugas yang ditujukan ke jabatan. Pejabat pengganti (mutasi) atau Plh langsung melihat seluruh riwayat jabatan.
+* **Staf & pendukung: data melekat pada `user_id`** — SIAP, tugas, laporan, rekap harian.
 * Setiap aksi tetap mencatat `*_user_id` (siapa pemegang jabatan saat itu) untuk jejak audit.
 * **Bebas tugas**: pengajuan melekat pada pegawai (`user_id`); persetujuannya melekat pada jabatan atasan langsung (`atasan_jabatan_id`) sehingga pejabat pengganti / Plh dapat memutus.
 * **Tugas ke pejabat bawahan** (Eselon III → Eselon IV / Ketua Tim) melekat pada jabatan (`pic_jabatan_id`, `pic_user_id` null); laporannya diverifikasi jabatan atasan.
@@ -61,27 +61,27 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 
 | Proposal | Layar | Peran |
 |---|---|---|
-| Setup & Struktur (F1–F6, persetujuan berjenjang, progres) | Formulir Setup, Progres & Persetujuan, Tinjau | Pejabat III/IV, Kadis, Sekretaris, Admin |
+| Tupoksi seluruh pegawai (butir tugas rutin per jabatan + fungsi unit), langsung berlaku tanpa pengajuan | Master Data → Tupoksi | Admin / Super Admin |
 | Arahan Kadis (maks. 3 instruksi prioritas) | Arahan Kadis | Kadis |
 | Arahan Berjenjang (tanggap instruksi prioritas ≤30 mnt, bagi tugas Eselon III ≤08.00 & Eselon IV ≤08.30, tugas khusus berlampiran, ratakan beban) | Bagi Tugas | Eselon III/JF Madya, Eselon IV/Ketua Tim (fitur sama; menu Arahan Bidang dihapus) |
 | SIAP + geotag, Tupoksi Saya, inisiatif, lapor berbukti, dinas luar | Hari Ini, Tupoksi Saya, Lapor Tugas | Semua pegawai |
-| Verifikasi 14.30–15.00 + persetujuan inisiatif; teruskan laporan berjenjang; pantau tugas yang diberikan | Verifikasi Laporan | Kepala Dinas, Eselon III/JF Madya, Eselon IV/Ketua Tim |
+| Verifikasi 14.30–15.00; teruskan laporan berjenjang; pantau tugas yang diberikan | Verifikasi Laporan | Kepala Dinas, Eselon III/JF Madya, Eselon IV/Ketua Tim |
 | Bebas tugas: cuti / izin / sakit + keterangan + bukti foto/dokumen → persetujuan atasan langsung | Bebas Tugas | Semua bawahan Kadis (mengajukan), pejabat termasuk Kadis (memutus) |
 | Dashboard tim: kewajiban jabatan hari ini, kondisi tiap anggota, tugas lewat tenggat, sebaran beban, rekap mingguan/bulanan + ekspor CSV | Dashboard Tim | Eselon IV/Ketua Tim (lingkup jabatannya) |
-| Checklist pendukung + pesan Kadis | Checklist | Satpam, CS, pengemudi |
 | Dashboard 8 indikator (harian/mingguan/bulanan), nilai BRIEF, funnel, ekspor CSV untuk SKP | Dashboard | Kadis, Eselon III (lingkup bidangnya) |
 | Kepatuhan berjenjang, teguran/arahan + tembusan | Kepatuhan Berjenjang | Kadis |
 | Pantau semua pegawai, profil, dialog kinerja | Semua Pegawai, Profil | Kadis (semua), pejabat (lingkup bawahannya) |
 | Peta kehadiran (radius kantor & MPP) | Peta Kehadiran | Kadis |
 | Kelompok pembinaan 15.00 | Kelompok Pembinaan | Kadis |
-| Master data | Pegawai, Impor Data (Excel), Jabatan, Unit, Lokasi & Radius, Jam & Target, Checklist, Audit, Proses | Admin / Super Admin |
+| Master data | Pegawai, Impor Data (Excel), Jabatan, Unit, Lokasi & Radius, Jam & Target, Tupoksi, Audit, Proses | Admin / Super Admin |
 | Dashboard staf: statistik tugas (semua, tuntas, sebagian, ada kendala — dari hasil laporan terakhir) + riwayat tugas per minggu (minggu ini / bulan ini / 3 bulan) | Dashboard Saya | Staf |
 | E-Arsip (diadopsi dari newbrief): input surat → paraf atasan operator → disposisi Kadis (harapan + catatan) → balas / teruskan ke bawahan / selesai; cetak lembar disposisi + file surat dalam satu PDF | Surat Masuk, Input Surat | Operator Surat (staf ber-peran `operator_surat`), pejabat, staf ber-akses E-Arsip |
 | Notifikasi WhatsApp (mimamch/wa-gateway v5: API key, pairing QR, log & ulangi) untuk paraf, ke Kadis, dan setiap disposisi | WhatsApp Gateway | Super Admin |
 
 ### Alur harian: SIAP, bagi tugas, bebas tugas
 
-* **SIAP Eselon IV / Ketua Tim dan staf** baru muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari itu (tugas yang diberikan seseorang; tugas rutin terbit otomatis, inisiatif, dan tugas terbawa tidak dihitung). Batas SIAP = jam *Batas SIAP staf* atau, bila tugas datang belakangan, *Batas SIAP setelah tugas pertama* (bawaan 30 menit, di Jam & Target). Selama belum ada tugas, pegawai tidak dianggap "belum SIAP" (`rekap_harians.siap_wajib = false`) dan tidak dihitung di indikator SIAP. Eselon III tetap SIAP seperti biasa; tim pendukung SIAP lewat Checklist.
+* **SIAP Eselon IV / Ketua Tim, staf, dan tim pendukung** baru muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari itu (tugas yang diberikan seseorang; tugas rutin terbit otomatis, inisiatif, dan tugas terbawa tidak dihitung). Batas SIAP = jam *Batas SIAP staf* atau, bila tugas datang belakangan, *Batas SIAP setelah tugas pertama* (bawaan 30 menit, di Jam & Target). Selama belum ada tugas, pegawai tidak dianggap "belum SIAP" (`rekap_harians.siap_wajib = false`) dan tidak dihitung di indikator SIAP. Eselon III tetap SIAP seperti biasa.
+* **Tugas inisiatif** (Tupoksi Saya) langsung masuk ke tugas hari ini **tanpa persetujuan atasan** dan **hanya berlaku pada hari dibuat**: tidak dapat dilaporkan di hari lain dan tidak terbawa ke hari berikutnya. Laporannya tetap diverifikasi atasan langsung. Yang tidak dilaporkan ditutup otomatis pada proses *Tutup hari* (23.00, status `batal`) sehingga tidak mengurangi nilai. Kolom `status_inisiatif` hanya dipakai riwayat lama (`disetujui`/`ditolak`).
 * **Bagi Tugas** dipakai Eselon III dan Eselon IV. Penerima = jabatan pejabat bawahan langsung (Eselon IV / Ketua Tim, kunci `j{id}`) + staf langsung (`u{id}`). Instruksi prioritas Kadis ditanggapi di halaman ini. Tugas khusus boleh berlampiran (PDF/gambar/Office ≤ 10 MB, disimpan privat; dibuka penerima, pemberi, dan atasan dalam lingkupnya).
 * **Verifikator laporan** (`laporans.tujuan_jabatan_id`, melekat pada jabatan) = pemberi tugas bila tugas diinstruksikan / diteruskan seseorang, selain itu atasan langsung pelapor. Jadi laporan Eselon IV diverifikasi Eselon III dan laporan Eselon III (termasuk instruksi prioritas) diverifikasi Kepala Dinas di **Verifikasi Laporan**.
 * **Instruksi prioritas Kadis = tugas dari atasan** (`tugas.sumber = prioritas`, `instruksi_id`) milik jabatan tujuan. Pejabat tujuan menanggapi (≤ 30 menit; melapor/meneruskan juga dihitung menanggapi), lalu **melaporkan sendiri** lewat Lapor Tugas atau **meneruskan ke bawahan** (Bagi Tugas → Tugas masuk). Instruksi berstatus tuntas saat Kadis menerima laporan atas tugas akarnya. Kadis memantau jejaknya (diteruskan ke siapa / dilaporkan sendiri, status tiap jenjang) di Arahan Kadis dan Verifikasi Laporan → *Pantau tugas yang Anda berikan*.
@@ -89,6 +89,13 @@ Impor bersifat tambah/perbarui dan dapat diulang. Mengganti pegawai pada jabatan
 * **Revisi laporan oleh pelapor**: setelah dikirim, laporan & buktinya tetap tampil di Lapor Tugas (juga daftar *Menunggu verifikasi* di halaman Lapor). Selama belum diverifikasi, pelapor dapat **merevisi** laporan yang sama: hasil, status hasil, menghapus bukti lama, dan menambah bukti baru (total maks. 5). Lokasi & jam lapor awal tetap; verifikator melihat tanda *direvisi* (`laporans.direvisi_at`, `jumlah_revisi`). Setelah diverifikasi laporan terkunci; laporan ganda dicegah.
 * **Meneruskan terhitung mengerjakan**: tugas yang diteruskan ke bawahan (`status = dialihkan`) dan laporan yang diteruskan ke atasan dihitung sebagai tugas dikerjakan / laporan penerus di rekap, dengan ketepatan waktu dinilai dari jam meneruskan terhadap tenggat.
 * **Bebas Tugas** (cuti / izin / sakit, mulai paling lambat 14 hari ke belakang, rentang ≤ 90 hari, bukti wajib, tidak boleh beririsan). Setelah disetujui atasan langsung, pada rentang tersebut pegawai: tidak muncul di daftar penerima Bagi Tugas dan instruksi Kadis (pejabat tanpa Plh), tidak menerima tugas rutin otomatis, tidak dicatat di rekap harian (sehingga tidak dinilai harian, mingguan, bulanan; rekap yang sudah terhitung dihapus saat disetujui), dan hari itu tidak dihitung di indikator arahan tepat waktu.
+
+### Tupoksi dikelola admin
+
+* Tupoksi **semua jenjang** (Eselon III s.d. staf) diatur di **Master Data → Tupoksi** oleh Admin Sekretariat / Super Admin. Formulir Setup F1–F6 beserta persetujuannya sudah dihapus; tautan lama `/setup…` diarahkan ke beranda.
+* Butir (`butir_tugas_rutins`) melekat pada jabatan pelaksana (`pic_jabatan_id`) dan berlaku untuk semua pemegangnya. `status`: **aktif** (terbit otomatis pada jam terbit rutin; *kondisional* dipilih sendiri di Tupoksi Saya), **nonaktif** (disimpan, belum berlaku), **arsip** (dihapus admin / versi lama — riwayat tugas tetap menautnya).
+* Migrasi `2026_12_10_000001` memindahkan isi formulir lama: butir dari setup yang disetujui menjadi aktif; butir dari formulir yang belum disetujui menjadi nonaktif dan tinggal diaktifkan admin. Tabel `setup_jabatans` dan `rhks` (kaskade RHK) dibiarkan sebagai arsip tanpa tampilan.
+* **Tim pendukung** (satpam, cleaning service, pengemudi) bekerja **sama seperti staf**: Hari Ini/SIAP, Dashboard Saya, Tupoksi Saya, Lapor Tugas berbukti, diverifikasi atasan, dan dinilai dengan rumus yang sama. Fitur checklist (admin & pendukung) dan "Pesan untuk tim pendukung" dari Kadis sudah dihapus; migrasi `2026_12_10_000002` memindahkan butir checklist menjadi tupoksi harian. Tabel `checklist_items`, `checklist_centangs`, dan `pesan_pendukungs` dibiarkan sebagai arsip. Jenjang `pendukung` hanya label kepegawaian.
 
 ### E-Arsip: peran & akses
 

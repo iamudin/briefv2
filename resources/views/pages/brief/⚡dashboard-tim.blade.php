@@ -151,9 +151,6 @@ new #[Title('Dashboard Tim')] class extends Component {
         $bVer = Jam::batas('batas_verifikasi', $tgl);
         $out[] = ['Verifikasi laporan', $nTunggu ? $nTunggu.' laporan menunggu · batas '.$bVer->format('H.i') : 'Tidak ada yang menunggu', $nTunggu ? (now()->gt($bVer) ? 'telat' : 'tunggu') : 'ok', route('tim.verifikasi'), 'check-badge'];
 
-        $inis = Tugas::whereIn('pic_user_id', $this->ids)->where('status_inisiatif', 'menunggu')->count();
-        $out[] = ['Usulan inisiatif', $inis ? $inis.' menunggu persetujuan Anda' : 'Tidak ada usulan baru', $inis ? 'tunggu' : 'ok', route('tim.verifikasi'), 'light-bulb'];
-
         return $out;
     }
 
@@ -263,7 +260,7 @@ new #[Title('Dashboard Tim')] class extends Component {
                     <h2 class="b-h2">Kewajiban jabatan hari ini</h2>
                     <span class="text-xs text-muted"><b class="text-ink">{{ collect($this->kewajiban)->where(2, 'ok')->count() }} dari {{ count($this->kewajiban) }}</b> beres</span>
                 </div>
-                <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                     @foreach ($this->kewajiban as [$judul, $ket, $st, $url, $ikon])
                         <a href="{{ $url }}" wire:navigate @class(['flex items-start gap-2.5 rounded-xl border p-3 hover:border-navy-300', 'border-line' => $st === 'ok', 'border-gold-300 bg-gold-50' => $st === 'tunggu', 'border-red-200 bg-red-50' => $st === 'telat'])>
                             <flux:icon :name="$ikonStatus[$st][0]" class="mt-0.5 size-5 shrink-0 {{ $ikonStatus[$st][1] }}" />

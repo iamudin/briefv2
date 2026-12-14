@@ -23,7 +23,7 @@ Route::middleware(['auth'])->group(function () {
             1 => 'dashboard',
             2 => 'tim.bagi',
             3 => 'tim.bagi',
-            default => $jab->jenjang->value === 'pendukung' ? 'checklist' : 'hari-ini',
+            default => 'hari-ini',
         });
     })->name('beranda');
     Route::redirect('dashboard-lama', '/beranda')->name('dashboard.legacy');
@@ -47,7 +47,7 @@ Route::middleware(['auth'])->group(function () {
         Route::livewire('lapor/{tugas?}', 'pages::brief.lapor')->name('lapor');
     });
     Route::livewire('dashboard-saya', 'pages::brief.dashboard-saya')->middleware('akses:staf')->name('staf.dashboard');
-    Route::livewire('checklist', 'pages::brief.checklist')->middleware('akses:pendukung')->name('checklist');
+    Route::redirect('checklist', '/hari-ini'); // checklist tim pendukung dihapus: mereka bekerja seperti staf
 
     // Bebas tugas (cuti / izin / sakit) & lampiran tugas — berkas privat
     Route::livewire('bebas-tugas', 'pages::brief.bebas-tugas')->middleware('akses:bebas-tugas')->name('bebas-tugas');
@@ -61,10 +61,8 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('tim/verifikasi', 'pages::brief.verifikasi')->middleware('akses:verifikasi')->name('tim.verifikasi');
     Route::livewire('tim/dashboard', 'pages::brief.dashboard-tim')->middleware('akses:dashboard-tim')->name('tim.dashboard');
 
-    // Setup jabatan
-    Route::livewire('setup', 'pages::brief.setup')->middleware('akses:setup')->name('setup');
-    Route::livewire('setup/progres', 'pages::brief.setup-progres')->middleware('akses:progres-setup,persetujuan')->name('setup.progres');
-    Route::livewire('setup/{setup}/tinjau', 'pages::brief.setup-tinjau')->middleware('akses:persetujuan,progres-setup')->name('setup.tinjau');
+    // Formulir setup jabatan sudah dihapus: tupoksi dikelola admin (tautan notifikasi lama diarahkan ke beranda)
+    Route::redirect('setup/{lama?}', '/beranda')->where('lama', '.*');
 
     // Pemantauan
     Route::livewire('dashboard', 'pages::brief.dashboard')->middleware('akses:dashboard')->name('dashboard');
@@ -89,9 +87,10 @@ Route::middleware(['auth'])->group(function () {
         Route::livewire('unit', 'pages::admin.unit')->name('unit');
         Route::livewire('jabatan', 'pages::admin.jabatan')->name('jabatan');
         Route::livewire('pegawai', 'pages::admin.pegawai')->name('pegawai');
+        Route::livewire('tupoksi', 'pages::admin.tupoksi')->name('tupoksi');
         Route::livewire('lokasi', 'pages::admin.lokasi')->name('lokasi');
         Route::livewire('pengaturan', 'pages::admin.pengaturan')->name('pengaturan');
-        Route::livewire('checklist', 'pages::admin.checklist')->name('checklist');
+        Route::redirect('checklist', '/admin/tupoksi');
         Route::livewire('impor', 'pages::admin.impor')->name('impor');
         Route::livewire('audit', 'pages::admin.audit')->middleware('akses:super')->name('audit');
         Route::livewire('proses', 'pages::admin.proses')->middleware('akses:super')->name('proses');

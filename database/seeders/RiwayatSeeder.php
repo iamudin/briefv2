@@ -3,14 +3,11 @@
 namespace Database\Seeders;
 
 use App\Models\Arahan;
-use App\Models\ChecklistCentang;
-use App\Models\ChecklistItem;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\KelompokPembinaan;
 use App\Models\LokasiKerja;
 use App\Models\PesanLangsung;
-use App\Models\PesanPendukung;
 use App\Models\RekapHarian;
 use App\Models\Siap;
 use App\Models\Tugas;
@@ -56,9 +53,6 @@ class RiwayatSeeder
             } elseif ($x <= 22) {
                 $flag = 'beban';
                 $r = mt_rand(90, 99) / 100;
-            }
-            if ($u->jabatan->jenjang->value === 'pendukung') {
-                $r = max($r, 0.9);
             }
             $this->profil[$u->id] = ['r' => $r, 'slope' => $slope, 'flag' => $flag];
         }
@@ -154,16 +148,18 @@ class RiwayatSeeder
     protected function tugasAtasan(CarbonInterface $d, $users): void
     {
         $judul = ['Selesaikan berkas lewat SLA', 'Telepon pemohon berkas tidak lengkap', 'Susun rekap permohonan pekan lalu', 'Siapkan bahan rapat evaluasi', 'Verifikasi data lapangan', 'Tindak lanjut pengaduan prioritas', 'Rapikan arsip digital tim', 'Koordinasi dengan OPD teknis'];
+        $judulPendukung = ['Siapkan ruang rapat untuk kunjungan tamu', 'Antar dokumen ke Sekretariat Daerah', 'Bantu penataan ruang layanan MPP', 'Periksa perlengkapan ruang layanan'];
         $rows = [];
         foreach ($users as $u) {
-            if ($u->jabatan->isPejabat() || $u->jabatan->jenjang->value === 'pendukung') {
+            if ($u->jabatan->isPejabat()) {
                 continue;
             }
             $pf = $this->profil[$u->id];
+            $daftar = $u->jabatan->jenjang->value === 'pendukung' ? $judulPendukung : $judul;
             $n = $pf['flag'] === 'beban' ? mt_rand(3, 5) : mt_rand(1, 2);
             for ($i = 0; $i < $n; $i++) {
                 $rows[] = [
-                    'tanggal' => $d->toDateString(), 'judul' => $judul[mt_rand(0, count($judul) - 1)], 'sumber' => 'atasan',
+                    'tanggal' => $d->toDateString(), 'judul' => $daftar[mt_rand(0, count($daftar) - 1)], 'sumber' => 'atasan',
                     'output' => 'Hasil kerja terdokumentasi', 'tenggat' => ['10.00', '11.30', '13.00', '14.30'][mt_rand(0, 3)],
                     'pic_user_id' => $u->id, 'pic_jabatan_id' => $u->jabatan_id, 'pemberi_jabatan_id' => $u->jabatan->atasan_id,
                     'status' => 'baru', 'status_inisiatif' => null, 'disetujui_jabatan_id' => null,
@@ -175,7 +171,7 @@ class RiwayatSeeder
                     'tanggal' => $d->toDateString(), 'judul' => ['Susun daftar pertanyaan pemohon yang sering muncul', 'Buat panduan singkat pengisian berkas', 'Rapikan template surat balasan', 'Usulkan perbaikan alur antrean'][mt_rand(0, 3)],
                     'sumber' => 'inisiatif', 'output' => 'Dokumen usulan', 'tenggat' => '14.30',
                     'pic_user_id' => $u->id, 'pic_jabatan_id' => $u->jabatan_id, 'pemberi_jabatan_id' => $u->jabatan->atasan_id,
-                    'status' => 'baru', 'status_inisiatif' => 'disetujui', 'disetujui_jabatan_id' => $u->jabatan->atasan_id,
+                    'status' => 'baru', 'status_inisiatif' => null, 'disetujui_jabatan_id' => null,
                     'created_at' => now(), 'updated_at' => now(),
                 ];
             }
@@ -231,22 +227,6 @@ class RiwayatSeeder
             $siapOk[$u->id] = true;
         }
         Siap::insert($siapRows);
-
-        // Checklist pendukung
-        $items = ChecklistItem::all()->groupBy('jabatan_id');
-        $cek = [];
-        foreach ($users as $u) {
-            if ($u->jabatan->jenjang->value !== 'pendukung' || ! isset($siapOk[$u->id])) {
-                continue;
-            }
-            foreach ($items[$u->jabatan_id] ?? [] as $it) {
-                $w = Jam::pada($it->batas, $d)->subMinutes(mt_rand(-10, 25));
-                if ($w->lte($sampai) && mt_rand(1, 100) <= 92) {
-                    $cek[] = ['checklist_item_id' => $it->id, 'user_id' => $u->id, 'tanggal' => $d->toDateString(), 'dicentang_at' => $w, 'created_at' => now(), 'updated_at' => now()];
-                }
-            }
-        }
-        ChecklistCentang::insert($cek);
 
         // Laporan per tugas
         $holder = $users->filter(fn ($u) => $u->jabatan->isPejabat())->mapWithKeys(fn ($u) => [$u->jabatan_id => $u]);
@@ -353,16 +333,15 @@ class RiwayatSeeder
                 'pemberi_user_id' => $j['KB_PEL']->pemegang()->id, 'status' => 'baru', 'induk_id' => $indukPel->id,
                 'arahan_id' => $kadis->id, 'instruksi_id' => $insPel->id,
             ]);
-            PesanPendukung::create(['tanggal' => $d->toDateString(), 'isi' => 'Ada kunjungan tamu pukul 10.00. Pastikan ruang layanan rapi dan nyaman.', 'pengirim_jabatan_id' => $j['KADIS']->id, 'pengirim_user_id' => $j['KADIS']->pemegang()->id]);
 
             $tugasSvc->terbitkanRutin($d);
             $this->tugasAtasan($d, $users->reject(fn ($u) => $u->jabatan_id && $u->jabatan->atasan_id === $j['KT_BER']->id));
-            // Tugas inisiatif menunggu persetujuan
+            // Tugas inisiatif hari ini (langsung aktif, belum dilaporkan)
             $staf = User::where('email', 'staf@brief.test')->first();
             Tugas::create([
                 'tanggal' => $d->toDateString(), 'judul' => 'Susun daftar pertanyaan pemohon yang paling sering muncul', 'sumber' => 'inisiatif',
                 'output' => 'Daftar FAQ', 'tenggat' => '14.30', 'pic_user_id' => $staf->id, 'pic_jabatan_id' => $staf->jabatan_id,
-                'pemberi_jabatan_id' => $staf->jabatan->atasan_id, 'status' => 'baru', 'status_inisiatif' => 'menunggu',
+                'pemberi_jabatan_id' => $staf->jabatan->atasan_id, 'pemberi_user_id' => $staf->id, 'status' => 'baru',
             ]);
             $this->siapDanLaporan($d, 30, $users, now()->copy(), $this->demoKosong);
         });

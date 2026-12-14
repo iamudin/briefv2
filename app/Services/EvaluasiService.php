@@ -6,7 +6,6 @@ use App\Enums\Jenjang;
 use App\Models\Arahan;
 use App\Models\AuditLog;
 use App\Models\BebasTugas;
-use App\Models\ChecklistCentang;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
@@ -38,7 +37,7 @@ class EvaluasiService
         'lokasi' => ['Lokasi sesuai saat SIAP', '(Dalam radius + dinas luar) ÷ pegawai SIAP', 'Geotag dan radius', 'pegawai'],
         'merata' => ['Beban kerja merata', 'Pegawai dengan ≥ 1 tugas tuntas ÷ seluruh pegawai', 'Tugas tuntas per pegawai', 'pegawai'],
         'bukti' => ['Laporan berbukti', 'Laporan berlampiran ÷ seluruh laporan', 'Lampiran laporan', 'laporan'],
-        'inisiatif' => ['Tugas inisiatif', 'Tugas inisiatif disetujui ÷ seluruh tugas', 'Tupoksi Saya', 'tugas'],
+        'inisiatif' => ['Tugas inisiatif', 'Tugas inisiatif ÷ seluruh tugas', 'Tupoksi Saya', 'tugas'],
     ];
 
     /** Pegawai penerima arahan (semua pegawai aktif berjabatan kecuali Kadis). */
@@ -107,7 +106,6 @@ class EvaluasiService
 
         $lap = Laporan::where('tanggal', $d)->select('user_id', DB::raw('count(*) as n'), DB::raw('sum(case when jumlah_bukti > 0 then 1 else 0 end) as b'))
             ->groupBy('user_id')->get()->keyBy('user_id');
-        $cek = ChecklistCentang::where('tanggal', $d)->select('user_id', DB::raw('count(*) as n'))->groupBy('user_id')->pluck('n', 'user_id');
 
         $rows = collect();
         foreach ($users as $u) {
@@ -116,7 +114,7 @@ class EvaluasiService
             $batasSiap = Siap::batasUntuk($pemicu[$u->id] ?? null, $tgl);
             $lewatSiap = ! $isToday || now()->gte($batasSiap);
             $t = $perUser[$u->id] ?? ['total' => 0, 'tuntas' => 0, 'tepat' => 0, 'inisiatif' => 0];
-            $nLap = (int) ($lap[$u->id]->n ?? 0) + ($u->jabatan->jenjang === Jenjang::Pendukung ? (int) ($cek[$u->id] ?? 0) : 0);
+            $nLap = (int) ($lap[$u->id]->n ?? 0);
             $nBukti = (int) ($lap[$u->id]->b ?? 0);
             $lokasi = $s ? $s->statusLokasi() : null;
 
@@ -139,7 +137,7 @@ class EvaluasiService
                 $skor += 30;
             }
             $skor += $t['total'] ? (int) round(25 * $t['tuntas'] / $t['total']) : ($nLap > 0 ? 25 : 0);
-            if ($nBukti > 0 || $u->jabatan->jenjang === Jenjang::Pendukung) {
+            if ($nBukti > 0) {
                 $skor += 15;
             }
 

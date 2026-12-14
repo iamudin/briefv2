@@ -368,7 +368,7 @@ new #[Title('Bagi Tugas')] class extends Component {
 
             @if ($this->masuk->isNotEmpty())
                 <section class="b-card flex flex-col gap-2.5">
-                    <div><h2 class="b-h2">Tugas masuk untuk tim</h2><span class="b-sub">Dari atasan dan setup jabatan. Turunkan ke anggota yang tepat.</span></div>
+                    <div><h2 class="b-h2">Tugas masuk untuk tim</h2><span class="b-sub">Dari atasan dan tupoksi jabatan. Turunkan ke anggota yang tepat.</span></div>
                     @foreach ($this->masuk as $t)
                         <div class="flex flex-col gap-2 rounded-xl border border-line p-3" wire:key="m-{{ $t->id }}">
                             <div class="flex flex-wrap items-center gap-1.5"><span class="text-sm font-semibold">{{ $t->judul }}</span><x-brief.tag :sumber="$t->sumber" /></div>

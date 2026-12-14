@@ -111,8 +111,7 @@ class Akses
 
         return match ($kemampuan) {
             'pegawai' => (bool) $jab && $lv >= 2,                         // Hari Ini, SIAP, Tupoksi, Lapor
-            'staf' => (bool) $jab && $lv === 4 && static::jenjang() !== Jenjang::Pendukung,
-            'pendukung' => static::jenjang() === Jenjang::Pendukung,
+            'staf' => (bool) $jab && $lv === 4,                           // staf & tim pendukung (alur kerjanya sama)
             'arahan-kadis' => static::isKadis(),
             // Eselon III/JF Madya dan Eselon IV/Ketua Tim: bagi tugas pagi & verifikasi sore (fitur sama);
             // Kepala Dinas memverifikasi laporan instruksi prioritas & laporan yang diteruskan berjenjang
@@ -120,9 +119,6 @@ class Akses
             'verifikasi' => in_array($lv, [1, 2, 3], true),
             // Bebas tugas: bawahan Kadis mengajukan; pejabat memutus pengajuan bawahannya
             'bebas-tugas' => (bool) $jab,
-            'setup' => in_array($lv, [2, 3], true),
-            'persetujuan' => $lv <= 2,
-            'progres-setup' => static::isKadis() || static::isSekretaris() || $user->isAdmin(),
             'dashboard' => $lv <= 2 || $user->isAdmin(),
             'dashboard-tim' => $lv === 3,
             'pantau' => $lv <= 3 || $user->isAdmin(),

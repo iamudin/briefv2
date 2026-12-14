@@ -2,7 +2,6 @@
 
 use App\Models\BebasTugas;
 use App\Models\Laporan;
-use App\Models\Notifikasi;
 use App\Models\Tugas;
 use App\Services\TugasService;
 use App\Support\Akses;
@@ -77,13 +76,6 @@ new #[Title('Verifikasi Laporan')] class extends Component {
         return $this->bolehTeruskan ? $this->dariAtasan($this->siapDiteruskan(Laporan::query()))->count() : 0;
     }
 
-    /** Batasi query Tugas ke anggota tim saya. */
-    protected function lingkupTugas($q)
-    {
-        return $q->where(fn ($w) => $w->whereIn('pic_user_id', $this->staf->pluck('id'))
-            ->orWhere(fn ($p) => $p->whereNull('pic_user_id')->whereIn('pic_jabatan_id', $this->pejabat->pluck('id'))));
-    }
-
     #[Computed]
     public function laporan()
     {
@@ -118,12 +110,6 @@ new #[Title('Verifikasi Laporan')] class extends Component {
             ->where('tanggal', '>=', today()->subDays(6)->toDateString())
             ->where(fn ($q) => $q->where('tanggal', today()->toDateString())->orWhere('status', '!=', 'tuntas'))
             ->with(self::DENGAN_RANTAI)->orderByDesc('tanggal')->orderBy('tenggat')->limit(40)->get();
-    }
-
-    #[Computed]
-    public function inisiatif()
-    {
-        return $this->lingkupTugas(Tugas::query())->where('status_inisiatif', 'menunggu')->with('picUser', 'picJabatan')->get();
     }
 
     #[Computed]
@@ -175,15 +161,6 @@ new #[Title('Verifikasi Laporan')] class extends Component {
         unset($this->laporan, $this->jumlahTeruskan, $this->pantau);
         Flux::toast(variant: 'success', text: 'Laporan diteruskan ke '.($baru->tujuanJabatan?->nama ?? 'atasan').'.');
     }
-
-    public function inisiatifPutus(int $id, bool $setuju): void
-    {
-        $t = $this->lingkupTugas(Tugas::query())->where('status_inisiatif', 'menunggu')->findOrFail($id);
-        $t->update(['status_inisiatif' => $setuju ? 'disetujui' : 'ditolak', 'disetujui_jabatan_id' => $this->jabatan->id]);
-        Notifikasi::kirim($t->pic_user_id ? null : $t->picJabatan, $t->picUser, 'Tugas inisiatif '.($setuju ? 'disetujui' : 'belum disetujui'), $t->judul, route('hari-ini'), 'inisiatif');
-        unset($this->inisiatif);
-        Flux::toast(variant: 'success', text: $setuju ? 'Inisiatif disetujui dan masuk tugas hari ini.' : 'Inisiatif ditolak.');
-    }
 }; ?>
 
 @php $r = $this->ringkas; @endphp
@@ -228,7 +205,7 @@ new #[Title('Verifikasi Laporan')] class extends Component {
                         </div>
                     @endif
                     <span class="text-sm font-semibold">{{ $l->tugas->judul }}
-                        @if ($l->tugas->sumber === 'prioritas')<x-brief.tag sumber="prioritas" />@endif
+                        @if (in_array($l->tugas->sumber, ['prioritas', 'inisiatif'], true))<x-brief.tag :sumber="$l->tugas->sumber" />@endif
                         @if ($l->tugas->punyaLampiran())<a href="{{ route('tugas.lampiran', $l->tugas) }}" target="_blank" class="ms-1 text-xs font-semibold text-navy-700 underline">lampiran tugas</a>@endif</span>
                     <span class="text-xs text-muted">{{ \App\Models\Laporan::HASIL[$l->status_hasil] }} {{ $l->dilaporkan_at->format($l->tanggal->isToday() ? 'H.i' : 'd/m H.i') }}@if ($l->direvisi_at) · <b class="text-gold-800" data-direvisi>direvisi {{ $l->direvisi_at->format($l->direvisi_at->isToday() ? 'H.i' : 'd/m H.i') }}</b>@endif
                         · {{ $l->jumlah_bukti ? $l->jumlah_bukti.' bukti' : 'tanpa bukti' }} · {{ $l->lokasiTeks() }}
@@ -245,6 +222,7 @@ new #[Title('Verifikasi Laporan')] class extends Component {
                         </div>
                     @endif
                     @if ($l->verifikasi === 'menunggu')
+                        @if ($l->tugas->inisiatifLewat())<span class="text-[11px] text-muted">Tugas inisiatif {{ $l->tugas->tanggal->translatedFormat('j M') }} hanya berlaku pada hari itu: bila dikembalikan, tidak dapat dilaporkan ulang.</span>@endif
                         <input wire:model="catatan.{{ $l->id }}" class="b-input" placeholder="Catatan (wajib bila dikembalikan)">
                         @error("catatan.$l->id")<p class="text-xs text-red-700">{{ $message }}</p>@enderror
                         <div class="grid grid-cols-2 gap-2">
@@ -299,22 +277,6 @@ new #[Title('Verifikasi Laporan')] class extends Component {
                     <span class="text-xs font-semibold text-green-800">Semua anggota sudah melapor.</span>
                 @endforelse
                 @if ($r['bebas'])<span class="text-[11px] text-muted">{{ $r['bebas'] }} anggota bebas tugas hari ini tidak dihitung.</span>@endif
-            </section>
-
-            <section class="b-card flex flex-col gap-2">
-                <h2 class="b-h2">Usulan tugas inisiatif</h2>
-                @forelse ($this->inisiatif as $t)
-                    <div class="flex flex-col gap-2 rounded-xl border border-gold-200 bg-gold-50/50 p-3">
-                        <span class="text-sm font-semibold">{{ $t->judul }}</span>
-                        <span class="text-xs text-muted">{{ $t->pic_user_id ? $t->picUser?->name : ($t->picJabatan?->pelaksana()?->name.' · '.$t->picJabatan?->nama) }} · tenggat {{ $t->tenggat }}</span>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button wire:click="inisiatifPutus({{ $t->id }}, false)" class="b-btn-outline min-h-9 text-xs">Tolak</button>
-                            <button wire:click="inisiatifPutus({{ $t->id }}, true)" class="b-btn-primary min-h-9 text-xs">Setujui</button>
-                        </div>
-                    </div>
-                @empty
-                    <span class="text-xs text-muted">Tidak ada usulan yang menunggu.</span>
-                @endforelse
             </section>
         </div>
     </x-brief.page>

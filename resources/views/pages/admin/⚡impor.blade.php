@@ -200,10 +200,9 @@ new #[Title('Impor Data Pegawai')] class extends Component {
 
         <section class="b-card flex flex-col gap-2 text-xs text-muted">
             <h2 class="b-h2 text-ink">Catatan</h2>
-            <p>• Jabatan dicocokkan dengan <b>kode jabatan</b>; pegawai dengan <b>NIP</b>, lalu <b>email</b>. Impor tidak menghapus jabatan, setup, arahan, atau riwayat.</p>
+            <p>• Jabatan dicocokkan dengan <b>kode jabatan</b>; pegawai dengan <b>NIP</b>, lalu <b>email</b>. Impor tidak menghapus jabatan, tupoksi, arahan, atau riwayat.</p>
             <p>• Mengganti pegawai di jabatan pejabat dicatat sebagai mutasi; pejabat baru langsung melihat seluruh data jabatan tersebut.</p>
-            <p>• Tupoksi (butir tugas rutin) tidak diimpor: diisi setiap pejabat lewat Formulir Setup F1–F6 lalu disetujui atasan, sesuai proposal.</p>
-            <p>• Checklist tim pendukung diatur di menu Checklist Pendukung setelah jabatan Satpam/CS/Pengemudi ada.</p>
+            <p>• Tupoksi (butir tugas rutin) tidak diimpor: diatur admin per jabatan di <a href="{{ route('admin.tupoksi') }}" wire:navigate class="font-bold underline">Master Data → Tupoksi</a>.</p>
         </section>
     </x-brief.page>
 </div>

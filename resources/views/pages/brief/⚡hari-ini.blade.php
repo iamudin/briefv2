@@ -109,7 +109,7 @@ new #[Title('Hari Ini')] class extends Component {
 
 @php
     $tugas = $this->tugas;
-    $aktif = $tugas->filter(fn ($t) => $t->status_inisiatif !== 'menunggu');
+    $aktif = $tugas;
     // Tugas yang diteruskan ke bawahan terhitung sudah dikerjakan
     $selesai = $aktif->filter(fn ($t) => in_array($t->status, ['dilaporkan', 'tuntas', 'dialihkan']))->count();
     $pct = $aktif->count() ? round($selesai * 100 / $aktif->count()) : 0;
@@ -229,7 +229,7 @@ new #[Title('Hari Ini')] class extends Component {
             @forelse ($tugas as $t)
                 @php
                     $done = in_array($t->status, ['dilaporkan', 'tuntas', 'dialihkan']);
-                    $menunggu = $t->status_inisiatif === 'menunggu' || $t->status === 'dialihkan';
+                    $menunggu = $t->status === 'dialihkan';
                     $ke = $t->status === 'dialihkan' ? $t->anak->where('status', '!=', 'batal')->sortByDesc('id')->first() : null;
                 @endphp
                 <a href="{{ $menunggu ? '#' : route('lapor', $t) }}" @if (! $menunggu) wire:navigate @endif
@@ -246,10 +246,10 @@ new #[Title('Hari Ini')] class extends Component {
                         <div class="flex flex-wrap items-center gap-1.5">
                             <x-brief.tag :sumber="$t->sumber" />
                             <span class="text-xs text-muted">Tenggat {{ $t->tenggat }}</span>
+                            @if ($t->sumber === 'inisiatif' && $t->status === 'baru')<span class="text-xs text-muted">· lapor hari ini</span>@endif
                             @if ($t->punyaLampiran())<span class="inline-flex items-center gap-0.5 text-xs font-semibold text-navy-700" title="{{ $t->lampiran_nama }}"><flux:icon name="paper-clip" variant="micro" class="size-3.5" />lampiran</span>@endif
                             @if ($t->dibawa_dari)<x-brief.status tone="gold">terbawa dari {{ $t->dibawa_dari->format('d/m') }}</x-brief.status>@endif
                             @if ($t->status === 'dialihkan')<x-brief.status tone="navy">Diteruskan ke {{ $ke ? $ke->picNama() : 'bawahan' }}{{ $t->selesai_at ? ' · '.$t->selesai_at->format('H.i') : '' }}</x-brief.status>
-                            @elseif ($menunggu)<x-brief.status tone="gold">Menunggu persetujuan atasan</x-brief.status>
                             @elseif ($t->status === 'dikembalikan')<x-brief.status tone="red">Dikembalikan · perbaiki laporan</x-brief.status>
                             @elseif ($t->status === 'dilaporkan')<x-brief.status tone="navy">{{ $t->laporanTerakhir?->asal_laporan_id ? 'Laporan bawahan diteruskan · ' : '' }}Menunggu verifikasi</x-brief.status>
                             @elseif ($t->status === 'tuntas')<x-brief.status tone="green">Tuntas</x-brief.status>@endif
@@ -259,7 +259,7 @@ new #[Title('Hari Ini')] class extends Component {
                 </a>
             @empty
                 <x-brief.kosong icon="clipboard-document" judul="Belum ada tugas hari ini">
-                    Pilih tugas dari tupoksi Anda atau ajukan tugas inisiatif. Tugas rutin terbit otomatis pukul {{ \App\Support\Jam::teks('terbit_rutin') }} setelah setup atasan disetujui.
+                    Pilih tugas dari tupoksi Anda atau tambahkan tugas inisiatif. Tugas rutin terbit otomatis pukul {{ \App\Support\Jam::teks('terbit_rutin') }} dari tupoksi yang diatur Admin Sekretariat.
                 </x-brief.kosong>
             @endforelse
 

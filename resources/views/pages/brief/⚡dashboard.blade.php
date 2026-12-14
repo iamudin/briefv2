@@ -186,7 +186,7 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
             <button wire:click="buka('inisiatif')" class="b-card flex flex-col gap-1 text-left">
                 <span class="text-xs font-semibold text-muted">Tugas inisiatif</span>
                 <span class="text-2xl font-extrabold">{{ $ind['inisiatif']['a'] }}</span>
-                <span class="text-xs font-semibold text-muted">{{ \App\Models\Tugas::where('tanggal', $this->hari->toDateString())->where('status_inisiatif', 'menunggu')->count() }} menunggu persetujuan</span>
+                <span class="text-xs font-semibold text-muted">dari {{ $ind['inisiatif']['b'] }} tugas</span>
             </button>
         </div>
 

@@ -12,7 +12,7 @@ use Livewire\Livewire;
 
 /**
  * Dashboard staf: statistik tugas (semua / tuntas / sebagian / ada kendala) dari hasil
- * laporan terakhir, dan riwayat tugas per minggu. Hanya untuk jenjang staf.
+ * laporan terakhir, dan riwayat tugas per minggu. Untuk staf & tim pendukung.
  */
 test('dashboard staf menampilkan statistik tugas dan riwayat per minggu', function () {
     $this->seed(DatabaseSeeder::class);
@@ -25,14 +25,16 @@ test('dashboard staf menampilkan statistik tugas dan riwayat per minggu', functi
         return $u;
     };
 
-    // Akses: staf boleh; pejabat & tim pendukung tidak
+    // Akses: staf & tim pendukung boleh; pejabat tidak
     $staf = $masuk('staf@brief.test');
     expect(collect(Menu::grup())->pluck('items')->flatten(1)->pluck('route'))->toContain('staf.dashboard')
         ->and(collect(Menu::mobile())->pluck('route'))->toContain('staf.dashboard');
     foreach (['/dashboard-saya', '/dashboard-saya?periode=minggu', '/dashboard-saya?periode=3bulan'] as $url) {
         $this->get($url)->assertOk();
     }
-    foreach (['ketua.berusaha@brief.test', 'satpam@brief.test', 'kadis@brief.test'] as $email) {
+    $masuk('satpam@brief.test');
+    $this->get('/dashboard-saya')->assertOk();
+    foreach (['ketua.berusaha@brief.test', 'kadis@brief.test'] as $email) {
         $masuk($email);
         $this->get('/dashboard-saya')->assertForbidden();
     }

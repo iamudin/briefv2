@@ -3,12 +3,22 @@
 namespace App\Models;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * Butir tupoksi (tugas rutin) sebuah jabatan. Dikelola admin di Master Data → Tupoksi dan berlaku
+ * untuk semua pemegang jabatan pelaksananya (pic_jabatan_id).
+ */
 class ButirTugasRutin extends Model
 {
     protected $guarded = [];
+
+    protected $attributes = ['status' => 'aktif'];
+
+    /** aktif = berlaku; nonaktif = disimpan tetapi belum berlaku; arsip = dihapus admin / versi lama (riwayat tugas tetap menautnya). */
+    public const STATUS = ['aktif' => 'Aktif', 'nonaktif' => 'Nonaktif', 'arsip' => 'Arsip'];
 
     public const FREKUENSI = [
         'harian' => 'Harian',
@@ -17,11 +27,12 @@ class ButirTugasRutin extends Model
         'kondisional' => 'Kondisional',
     ];
 
-    public function setup(): BelongsTo
+    public function scopeAktif(Builder $q): Builder
     {
-        return $this->belongsTo(SetupJabatan::class, 'setup_jabatan_id');
+        return $q->where('status', 'aktif');
     }
 
+    /** Jabatan pelaksana butir ini. */
     public function pic(): BelongsTo
     {
         return $this->belongsTo(Jabatan::class, 'pic_jabatan_id');

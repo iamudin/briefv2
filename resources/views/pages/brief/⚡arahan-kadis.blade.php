@@ -3,7 +3,6 @@
 use App\Models\Arahan;
 use App\Models\Jabatan;
 use App\Models\Pengaturan;
-use App\Models\PesanPendukung;
 use App\Models\User;
 use App\Services\ArahanService;
 use App\Support\Akses;
@@ -16,7 +15,6 @@ use Livewire\Component;
 new #[Title('Arahan Kepala Dinas')] class extends Component {
     public string $umum = '';
     public array $instruksi = [];
-    public string $pesanPendukung = '';
 
     public function mount(): void
     {
@@ -25,7 +23,6 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
             $this->umum = $a->isi;
             $this->instruksi = $a->instruksi->map(fn ($i) => ['id' => $i->id, 'isi' => $i->isi, 'tujuan_jabatan_id' => $i->tujuan_jabatan_id, 'tenggat' => $i->tenggat])->all();
         }
-        $this->pesanPendukung = PesanPendukung::where('tanggal', today()->toDateString())->latest()->value('isi') ?? '';
     }
 
     #[Computed]
@@ -103,15 +100,11 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
             'instruksi.*.isi' => 'required|min:5|max:500',
             'instruksi.*.tujuan_jabatan_id' => 'required|exists:jabatans,id',
             'instruksi.*.tenggat' => ['required', 'regex:/^\d{2}[.:]\d{2}$/'],
-            'pesanPendukung' => 'nullable|max:300',
         ], [], ['umum' => 'arahan umum', 'instruksi.*.isi' => 'isi instruksi', 'instruksi.*.tujuan_jabatan_id' => 'tujuan', 'instruksi.*.tenggat' => 'tenggat']);
 
         $svc = app(ArahanService::class);
         $arahan = $svc->kirim(Akses::jabatan(), auth()->user(), $this->umum);
         $svc->instruksi($arahan, array_map(fn ($i) => ['tenggat' => str_replace(':', '.', $i['tenggat'])] + $i, $this->instruksi));
-        if (filled($this->pesanPendukung)) {
-            PesanPendukung::updateOrCreate(['tanggal' => today()->toDateString(), 'pengirim_jabatan_id' => Akses::jabatan()->id], ['isi' => $this->pesanPendukung, 'pengirim_user_id' => auth()->id()]);
-        }
         unset($this->arahan, $this->tugasInstruksi);
         $this->mount();
         Flux::toast(variant: 'success', text: 'Arahan terkirim ke seluruh pegawai.');
@@ -180,11 +173,6 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
                 @if (count($instruksi) < \App\Models\Pengaturan::int('aturan.maks_prioritas'))
                     <button type="button" wire:click="tambah" class="min-h-11 rounded-xl border border-dashed border-line-strong text-[13px] font-bold text-navy-900">+ Tambah instruksi prioritas</button>
                 @endif
-            </section>
-
-            <section class="b-card flex flex-col gap-2">
-                <label class="b-h2" for="pp">Pesan untuk tim pendukung <span class="font-normal text-muted">(opsional)</span></label>
-                <input id="pp" wire:model="pesanPendukung" class="b-input" placeholder="mis. Ada kunjungan tamu pukul 10.00. Pastikan ruang layanan rapi.">
             </section>
 
             <section class="rounded-2xl border border-gold-200 bg-gold-50 p-3.5 text-xs leading-relaxed text-gold-800">

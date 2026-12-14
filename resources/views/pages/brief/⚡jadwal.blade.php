@@ -14,14 +14,14 @@ new #[Title('Jadwal Berjenjang')] class extends Component {
         $j = fn ($k) => Jam::teks($k);
 
         return [
-            'harian' => ['Alur satu hari kerja', 'Tugas rutin tupoksi terbit otomatis dari setup. Arahan harian hanya menambah atau menyesuaikan.',
+            'harian' => ['Alur satu hari kerja', 'Tugas rutin tupoksi terbit otomatis dari tupoksi yang diatur admin. Arahan harian hanya menambah atau menyesuaikan.',
                 'Kadis memberi arahan umum dan instruksi prioritas saja. Tugas tupoksi dibagi berjenjang: Eselon III ke Eselon IV atau Ketua Tim, lalu ke staf atau tim kerja. Setiap jenjang punya batas waktu sendiri.', [
-                    [$j('terbit_rutin'), 'SISTEM', 'Tugas rutin tupoksi terbit otomatis', 'Dari formulir setup setiap pejabat: harian, mingguan, bulanan.', 'kadis'],
+                    [$j('terbit_rutin'), 'SISTEM', 'Tugas rutin tupoksi terbit otomatis', 'Dari tupoksi tiap jabatan yang diatur Admin Sekretariat: harian, mingguan, bulanan.', 'kadis'],
                     ['≤ '.$j('batas_kadis'), 'KEPALA DINAS', 'Arahan umum dan instruksi prioritas', 'Hanya hal penting yang harus segera ditindaklanjuti. Pejabat tujuan wajib menanggapi dalam '.\App\Models\Pengaturan::int('menit.tanggap_prioritas').' menit; instruksi menjadi tugasnya (lapor sendiri atau teruskan ke bawahan) dan laporannya diverifikasi Kadis.', 'kadis'],
                     ['07.30–07.40', 'SEMUA', 'Apel singkat', 'Absensi, motivasi, penekanan satu prioritas.', 'kadis'],
                     ['≤ '.$j('batas_eselon3'), 'ESELON III / JF MADYA', 'Bagi tugas ke Eselon IV / Ketua Tim dan staf langsung', 'Menu Bagi Tugas: arahan + tugas khusus (boleh berlampiran) per subbagian, tim, atau staf. Pengingat otomatis (aplikasi + WhatsApp) 15 menit sebelumnya bila masih ada bawahan yang belum menerima tugas.', 'e3'],
                     ['≤ '.$j('batas_eselon4'), 'ESELON IV / KETUA TIM', 'Bagi tugas ke staf atau anggota tim', 'Setiap staf menerima tugas dengan output, tenggat, dan lampiran bila perlu. Pegawai yang bebas tugas tidak muncul.', 'e4'],
-                    ['≤ '.$j('batas_siap'), 'STAF', 'SIAP dan rencana kerja', 'Tombol SIAP muncul setelah tugas pertama dari atasan (Eselon IV & staf); batasnya '.$j('batas_siap').' atau '.\App\Models\Pengaturan::int('menit.tanggap_siap').' menit sejak tugas diterima. Geotag sekali, pilih tugas tupoksi, ajukan inisiatif.', 'staf'],
+                    ['≤ '.$j('batas_siap'), 'STAF', 'SIAP dan rencana kerja', 'Tombol SIAP muncul setelah tugas pertama dari atasan (Eselon IV & staf); batasnya '.$j('batas_siap').' atau '.\App\Models\Pengaturan::int('menit.tanggap_siap').' menit sejak tugas diterima. Geotag sekali, pilih tugas tupoksi, tambah inisiatif (berlaku hari itu).', 'staf'],
                     [$j('batas_siap').'–'.$j('batas_laporan'), 'STAF', 'Pelaksanaan dan laporan berjalan', 'Laporan dikirim begitu tugas selesai, dengan bukti dan lokasi.', 'staf'],
                     [$j('batas_laporan'), 'BATAS LAPORAN', 'Batas laporan harian staf', 'Tugas yang belum dilaporkan tercatat terlambat.', 'eval'],
                     [$j('batas_laporan').'–'.$j('batas_verifikasi'), 'KADIS · ESELON III & IV / KETUA TIM', 'Verifikasi & teruskan laporan berjenjang', 'Pemberi tugas menerima atau mengembalikan laporan; laporan yang diterima dapat diteruskan ke atasan s.d. Kepala Dinas. Meneruskan tugas atau laporan terhitung mengerjakan (ikut tenggat).', 'e4'],

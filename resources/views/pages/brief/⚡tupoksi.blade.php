@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\ButirTugasRutin;
-use App\Models\Notifikasi;
 use App\Models\Tugas;
 use App\Services\TugasService;
 use App\Support\Akses;
@@ -18,16 +17,14 @@ new #[Title('Tupoksi Saya')] class extends Component {
     #[Computed]
     public function jabatan()
     {
-        return Akses::jabatan()?->load('atasan.setupAktif', 'unit');
+        return Akses::jabatan()?->load('atasan', 'unit');
     }
 
-    /** Butir tugas pokok: dari setup atasan yang disetujui, dengan PIC jabatan saya. */
+    /** Butir tugas pokok aktif pada jabatan saya (dikelola admin di Master Data → Tupoksi). */
     #[Computed]
     public function butir()
     {
-        $setup = $this->jabatan?->atasan?->setupAktif;
-
-        return $setup ? ButirTugasRutin::where('setup_jabatan_id', $setup->id)->where('pic_jabatan_id', $this->jabatan->id)->orderBy('urutan')->get() : collect();
+        return $this->jabatan ? ButirTugasRutin::aktif()->where('pic_jabatan_id', $this->jabatan->id)->orderBy('urutan')->orderBy('id')->get() : collect();
     }
 
     #[Computed]
@@ -40,7 +37,7 @@ new #[Title('Tupoksi Saya')] class extends Component {
     #[Computed]
     public function inisiatif()
     {
-        return Tugas::milik(auth()->user(), $this->jabatan)->where('sumber', 'inisiatif')
+        return Tugas::milik(auth()->user(), $this->jabatan)->where('sumber', 'inisiatif')->with('laporanTerakhir')
             ->where('tanggal', '>=', now()->subDays(14)->toDateString())->latest()->limit(8)->get();
     }
 
@@ -70,28 +67,20 @@ new #[Title('Tupoksi Saya')] class extends Component {
         unset($this->dipilih);
     }
 
-    public function ajukan(): void
+    /** Tugas inisiatif langsung aktif tanpa persetujuan atasan; hanya berlaku hari ini. */
+    public function tambahInisiatif(): void
     {
         $this->validate([
             'uraian' => 'required|min:8|max:250',
             'output' => 'nullable|max:120',
             'tenggat' => ['required', 'regex:/^\d{2}[.:]\d{2}$/'],
         ], [], ['uraian' => 'uraian tugas']);
-        $jab = $this->jabatan;
-        $staf = ! $jab->isPejabat();
-        $t = Tugas::create([
-            'tanggal' => today()->toDateString(), 'judul' => $this->uraian, 'sumber' => 'inisiatif',
-            'output' => $this->output ?: null, 'tenggat' => str_replace(':', '.', $this->tenggat),
-            'pic_user_id' => $staf ? auth()->id() : null, 'pic_jabatan_id' => $jab->id,
-            'pemberi_jabatan_id' => $jab->atasan_id, 'pemberi_user_id' => auth()->id(),
-            'status' => 'baru', 'status_inisiatif' => 'menunggu',
+        app(TugasService::class)->tambahInisiatif($this->jabatan, auth()->user(), [
+            'judul' => $this->uraian, 'output' => $this->output ?: null, 'tenggat' => str_replace(':', '.', $this->tenggat),
         ]);
-        if ($jab->atasan) {
-            Notifikasi::kirim($jab->atasan, null, 'Usulan tugas inisiatif', auth()->user()->name.': '.$t->judul, route('tim.verifikasi'), 'inisiatif');
-        }
         $this->reset('uraian', 'output');
         unset($this->inisiatif);
-        Flux::toast(variant: 'success', text: 'Diajukan. Menunggu persetujuan '.($jab->atasan?->nama ?? 'atasan').'.');
+        Flux::toast(variant: 'success', text: 'Masuk ke tugas hari ini. Laporkan sebelum hari ini berakhir.');
     }
 }; ?>
 
@@ -104,8 +93,8 @@ new #[Title('Tupoksi Saya')] class extends Component {
             <section class="b-card flex flex-col gap-1.5">
                 <span class="text-[15px] font-bold">{{ $jab->nama }}</span>
                 <span class="text-xs text-muted">{{ $jab->unit->nama }} · Atasan: {{ $jab->atasan?->nama ?? '—' }}</span>
-                @if ($jab->atasan?->setupAktif?->fungsi)
-                    <p class="mt-1 text-[13px] leading-relaxed"><b>Fungsi unit:</b> {{ $jab->atasan->setupAktif->fungsi }}</p>
+                @if ($jab->atasan?->fungsi)
+                    <p class="mt-1 text-[13px] leading-relaxed"><b>Fungsi unit:</b> {{ $jab->atasan->fungsi }}</p>
                 @endif
             </section>
 
@@ -119,7 +108,7 @@ new #[Title('Tupoksi Saya')] class extends Component {
                     <div @class(['flex items-center gap-3 rounded-xl border px-3 py-2.5', 'border-green-200 bg-green-50' => $on, 'border-line' => ! $on])>
                         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span class="text-sm font-semibold leading-snug">{{ $b->uraian }}</span>
-                            <span class="text-xs text-muted">{{ $b->frekuensiLabel() }} · output: {{ $b->output ?? '—' }} · RHK {{ $b->kode_rhk ?? '-' }}</span>
+                            <span class="text-xs text-muted">{{ $b->frekuensiLabel() }} · tenggat {{ $b->tenggat }}{{ $b->output ? ' · output: '.$b->output : '' }}{{ $b->kode_rhk ? ' · RHK '.$b->kode_rhk : '' }}</span>
                         </div>
                         <button type="button" wire:click="pilih({{ $b->id }})" wire:loading.attr="disabled"
                             @class(['min-h-9 shrink-0 rounded-[10px] border px-3 text-xs font-bold', 'border-green-600 bg-green-600 text-white' => $on, 'border-line-strong bg-white text-navy-900' => ! $on])>
@@ -128,10 +117,10 @@ new #[Title('Tupoksi Saya')] class extends Component {
                     </div>
                 @empty
                     <x-brief.kosong icon="document-text" judul="Tupoksi belum tersedia">
-                        Butir tugas pokok berasal dari formulir setup atasan Anda ({{ $jab->atasan?->nama ?? 'atasan' }}). Tupoksi muncul setelah setup tersebut disetujui.
+                        Tupoksi jabatan Anda belum diisi. Hubungi Admin Sekretariat untuk melengkapinya.
                     </x-brief.kosong>
                 @endforelse
-                <span class="text-[11px] text-muted">Sumber: formulir setup atasan (Anjab/ABK). Butir harian terbit otomatis setiap pagi.</span>
+                <span class="text-[11px] text-muted">Dikelola Admin Sekretariat sesuai Anjab/ABK. Butir harian terbit otomatis setiap pagi.</span>
             </section>
         </div>
 
@@ -139,9 +128,9 @@ new #[Title('Tupoksi Saya')] class extends Component {
             <section class="b-card flex flex-col gap-2.5">
                 <div>
                     <h2 class="b-h2">Tugas inisiatif</h2>
-                    <span class="b-sub">Punya ide kerja yang berguna? Ajukan, atasan menyetujui dengan satu sentuhan.</span>
+                    <span class="b-sub">Punya ide kerja yang berguna? Langsung masuk ke tugas hari ini, tanpa menunggu persetujuan. Hanya bisa dilaporkan hari ini.</span>
                 </div>
-                <form wire:submit="ajukan" class="flex flex-col gap-2.5">
+                <form wire:submit="tambahInisiatif" class="flex flex-col gap-2.5">
                     <div>
                         <label class="b-label" for="uraian">Uraian tugas</label>
                         <textarea id="uraian" wire:model="uraian" rows="2" class="b-input" placeholder="mis. Susun daftar pertanyaan pemohon yang paling sering muncul"></textarea>
@@ -157,7 +146,7 @@ new #[Title('Tupoksi Saya')] class extends Component {
                             <input id="tenggat" wire:model="tenggat" class="b-input" placeholder="14.30">
                         </div>
                     </div>
-                    <button class="b-btn-navy" type="submit">Ajukan ke atasan</button>
+                    <button class="b-btn-navy" type="submit">Tambah ke tugas hari ini</button>
                 </form>
             </section>
 
@@ -167,8 +156,19 @@ new #[Title('Tupoksi Saya')] class extends Component {
                     @foreach ($this->inisiatif as $t)
                         <div class="flex items-start justify-between gap-2 border-b border-line pb-2 last:border-0 last:pb-0">
                             <div class="min-w-0"><div class="text-sm font-semibold">{{ $t->judul }}</div><div class="text-xs text-muted">{{ $t->tanggal->translatedFormat('j M') }}</div></div>
-                            @php $tone = ['menunggu' => 'gold', 'disetujui' => 'green', 'ditolak' => 'red'][$t->status_inisiatif] ?? 'gray'; @endphp
-                            <x-brief.status :tone="$tone">{{ ucfirst($t->status_inisiatif) }}</x-brief.status>
+                            @php
+                                [$label, $tone] = match (true) {
+                                    $t->status_inisiatif === 'ditolak' => ['Ditolak', 'red'],
+                                    $t->status === 'tuntas' => ['Tuntas', 'green'],
+                                    $t->status === 'dilaporkan' => ['Menunggu verifikasi', 'navy'],
+                                    $t->status === 'dikembalikan' => ['Dikembalikan', 'red'],
+                                    $t->status === 'dialihkan' => ['Diteruskan', 'navy'],
+                                    $t->laporanTerakhir !== null => [\App\Models\Laporan::HASIL[$t->laporanTerakhir->status_hasil], 'gold'],
+                                    $t->status === 'baru' && $t->tanggal->isToday() => ['Lapor hari ini', 'gold'],
+                                    default => ['Tidak dilaporkan', 'gray'],
+                                };
+                            @endphp
+                            <x-brief.status :tone="$tone" class="shrink-0">{{ $label }}</x-brief.status>
                         </div>
                     @endforeach
                 </section>

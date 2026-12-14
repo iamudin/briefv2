@@ -13,7 +13,7 @@ class PegawaiService
     /**
      * Tetapkan jabatan pegawai (mutasi). Riwayat lama ditutup, riwayat baru dibuka.
      * Jabatan pejabat hanya satu pemegang — pemegang lama dilepas. Data jabatan
-     * (setup, arahan, verifikasi, teguran) tetap pada jabatan sehingga dilihat pejabat baru.
+     * (tupoksi, arahan, verifikasi, teguran) tetap pada jabatan sehingga dilihat pejabat baru.
      */
     public function tetapkanJabatan(User $u, ?int $jabatanBaru, CarbonInterface|string|null $mulai = null, ?string $dasar = null, ?int $olehUserId = null): void
     {

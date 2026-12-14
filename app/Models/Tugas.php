@@ -94,7 +94,7 @@ class Tugas extends Model
         return $this->hasOne(Laporan::class)->latestOfMany('dilaporkan_at');
     }
 
-    /** Tugas yang aktif (bukan menunggu persetujuan / ditolak / dialihkan / batal). */
+    /** Tugas yang aktif (bukan dialihkan / batal, dan bukan inisiatif yang dulu ditolak atasan). */
     public function scopeAktif(Builder $q): Builder
     {
         return $q->whereNotIn('status', ['dialihkan', 'batal'])
@@ -157,6 +157,12 @@ class Tugas extends Model
             'batal' => ['Dibatalkan', 'gray'],
             default => $l && $l->verifikasi === 'diterima' ? ['Dilaporkan · '.mb_strtolower(Laporan::HASIL[$l->status_hasil] ?? ''), 'navy'] : ['Belum ditindaklanjuti', 'gray'],
         };
+    }
+
+    /** Tugas inisiatif hanya berlaku (dapat dilaporkan) pada hari dibuat. */
+    public function inisiatifLewat(): bool
+    {
+        return $this->sumber === 'inisiatif' && $this->tanggal->lt(today());
     }
 
     public function punyaLampiran(): bool

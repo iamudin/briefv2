@@ -10,7 +10,6 @@ use App\Models\Jabatan;
 use App\Models\Laporan;
 use App\Models\Notifikasi;
 use App\Models\Pengaturan;
-use App\Models\SetupJabatan;
 use App\Models\Tugas;
 use App\Models\User;
 use App\Support\Jam;
@@ -22,7 +21,7 @@ use Illuminate\Support\Facades\Storage;
 class TugasService
 {
     /**
-     * 06.30 — terbitkan tugas rutin dari setup yang disetujui.
+     * 06.30 — terbitkan tugas rutin dari tupoksi aktif (dikelola admin di Master Data → Tupoksi).
      * Butir dengan PIC jabatan staf -> tugas ke setiap pemegang (user);
      * PIC jabatan pejabat -> tugas ke jabatan (dilihat pejabat yang menjabat).
      */
@@ -33,17 +32,13 @@ class TugasService
             return 0;
         }
         $jumlah = 0;
-        $setups = SetupJabatan::where('status', 'disetujui')->where('auto_terbit', true)
-            ->with(['butir.pic.pegawai', 'jabatan'])->get()
-            ->groupBy('jabatan_id')->map(fn ($g) => $g->sortByDesc('versi')->first());
+        $butirs = ButirTugasRutin::aktif()->whereHas('pic', fn ($q) => $q->where('aktif', true))
+            ->with(['pic.pegawai', 'pic.atasan'])->orderBy('urutan')->orderBy('id')->get();
 
-        DB::transaction(function () use ($setups, $tgl, &$jumlah) {
-            foreach ($setups as $setup) {
-                foreach ($setup->butir as $butir) {
-                    if (! $butir->terbitPada($tgl) || ! $butir->pic) {
-                        continue;
-                    }
-                    $jumlah += $this->terbitkanButir($butir, $setup->jabatan, $tgl);
+        DB::transaction(function () use ($butirs, $tgl, &$jumlah) {
+            foreach ($butirs as $butir) {
+                if ($butir->terbitPada($tgl)) {
+                    $jumlah += $this->terbitkanButir($butir, $butir->pic->atasan, $tgl);
                 }
             }
         });
@@ -51,7 +46,7 @@ class TugasService
         return $jumlah;
     }
 
-    public function terbitkanButir(ButirTugasRutin $butir, Jabatan $pemberi, CarbonInterface $tgl, ?User $hanyaUntuk = null): int
+    public function terbitkanButir(ButirTugasRutin $butir, ?Jabatan $pemberi, CarbonInterface $tgl, ?User $hanyaUntuk = null): int
     {
         $pic = $butir->pic;
         $n = 0;
@@ -61,7 +56,7 @@ class TugasService
             'sumber' => 'rutin',
             'output' => $butir->output,
             'tenggat' => $butir->tenggat ?: Pengaturan::get('jam.batas_laporan'),
-            'pemberi_jabatan_id' => $pemberi->id,
+            'pemberi_jabatan_id' => $pemberi?->id,
             'butir_rutin_id' => $butir->id,
             'pic_jabatan_id' => $pic->id,
         ];
@@ -157,6 +152,7 @@ class TugasService
     /** Catat laporan tugas oleh pemiliknya. */
     public function lapor(Tugas $tugas, User $user, ?Jabatan $jabatan, array $data): Laporan
     {
+        abort_if($tugas->inisiatifLewat(), 422, 'Tugas inisiatif hanya dapat dilaporkan pada hari dibuat.');
         $laporan = $this->catat($tugas, $user, $jabatan, $data, $this->tujuanVerifikasi($tugas, $jabatan), true);
         $this->tanggapiInstruksi($tugas, $user);
 
@@ -352,7 +348,34 @@ class TugasService
         }
     }
 
-    /** 23.00 — tugas belum tuntas terbawa ke hari kerja berikutnya. */
+    /**
+     * Tugas inisiatif atas prakarsa sendiri: langsung aktif tanpa persetujuan atasan dan hanya berlaku hari ini.
+     * Laporannya tetap diverifikasi atasan langsung.
+     */
+    public function tambahInisiatif(Jabatan $jabatan, User $user, array $data): Tugas
+    {
+        return Tugas::create([
+            'tanggal' => today()->toDateString(),
+            'judul' => $data['judul'],
+            'sumber' => 'inisiatif',
+            'output' => $data['output'] ?? null,
+            'tenggat' => $data['tenggat'],
+            'pic_user_id' => $jabatan->isPejabat() ? null : $user->id,
+            'pic_jabatan_id' => $jabatan->id,
+            'pemberi_jabatan_id' => $jabatan->atasan_id,
+            'pemberi_user_id' => $user->id,
+            'status' => 'baru',
+        ]);
+    }
+
+    /** 23.00 — inisiatif yang tidak dilaporkan sampai hari berakhir ditutup: tidak terbawa dan tidak dinilai. */
+    public function tutupInisiatif(?CarbonInterface $tanggal = null): int
+    {
+        return Tugas::where('sumber', 'inisiatif')->where('tanggal', '<=', ($tanggal ?? now())->toDateString())
+            ->where('status', 'baru')->whereDoesntHave('laporans')->update(['status' => 'batal']);
+    }
+
+    /** 23.00 — tugas belum tuntas terbawa ke hari kerja berikutnya (kecuali rutin & inisiatif). */
     public function bawaKeBesok(?CarbonInterface $tanggal = null): int
     {
         $tgl = Carbon::parse(($tanggal ?? now())->toDateString());
@@ -362,7 +385,7 @@ class TugasService
         }
         $n = 0;
         $sisa = Tugas::where('tanggal', $tgl->toDateString())->aktif()
-            ->whereIn('status', ['baru', 'dikembalikan'])->where('sumber', '!=', 'rutin')->get();
+            ->whereIn('status', ['baru', 'dikembalikan'])->whereNotIn('sumber', ['rutin', 'inisiatif'])->get();
         foreach ($sisa as $t) {
             $baru = $t->replicate(['selesai_at', 'tepat_waktu']);
             $baru->fill(['tanggal' => $besok->toDateString(), 'dibawa_dari' => $t->dibawa_dari ?? $t->tanggal, 'status' => 'baru'])->save();

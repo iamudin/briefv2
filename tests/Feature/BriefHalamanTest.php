@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\SetupJabatan;
 use App\Models\Tugas;
 use App\Models\User;
 use App\Support\Akses;
@@ -16,22 +15,20 @@ test('setiap halaman BRIEF dapat dibuka sesuai peran', function () {
 
     $boleh = [
         'staf@brief.test' => ['/hari-ini', '/tupoksi', '/lapor', '/pesan', '/jadwal', '/bebas-tugas'],
-        'satpam@brief.test' => ['/checklist', '/pesan', '/jadwal', '/bebas-tugas'],
-        'kadis@brief.test' => ['/bebas-tugas', '/tim/verifikasi', '/arahan/kadis', '/dashboard', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan', '/setup/progres'],
-        'kabid.pelayanan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi', '/bebas-tugas', '/setup', '/dashboard', '/pegawai', '/hari-ini', '/setup/progres'],
-        'ketua.berusaha@brief.test' => ['/tim/dashboard', '/tim/dashboard?tab=mingguan', '/tim/dashboard?tab=bulanan', '/tim/bagi-tugas', '/tim/verifikasi', '/setup', '/hari-ini', '/pegawai'],
+        'satpam@brief.test' => ['/hari-ini', '/dashboard-saya', '/tupoksi', '/lapor', '/pesan', '/jadwal', '/bebas-tugas'],
+        'kadis@brief.test' => ['/bebas-tugas', '/tim/verifikasi', '/arahan/kadis', '/dashboard', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan'],
+        'kabid.pelayanan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi', '/bebas-tugas', '/dashboard', '/pegawai', '/hari-ini'],
+        'ketua.berusaha@brief.test' => ['/tim/dashboard', '/tim/dashboard?tab=mingguan', '/tim/dashboard?tab=bulanan', '/tim/bagi-tugas', '/tim/verifikasi', '/hari-ini', '/pegawai'],
         'kasubbag.umum@brief.test' => ['/tim/dashboard'],
-        'kabid.data@brief.test' => ['/setup'],
-        'ketua.sistem@brief.test' => ['/setup'],
         'madya.perizinan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi'],
-        'admin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/unit', '/admin/lokasi', '/admin/pengaturan', '/admin/checklist', '/admin/impor', '/setup/progres', '/hari-ini'],
+        'admin@brief.test' => ['/admin/pegawai', '/admin/tupoksi', '/admin/jabatan', '/admin/unit', '/admin/lokasi', '/admin/pengaturan', '/admin/impor', '/hari-ini'],
         'superadmin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/audit', '/admin/proses', '/dashboard', '/kepatuhan', '/peta'],
     ];
     $tolak = [
         'staf@brief.test' => ['/dashboard', '/tim/dashboard', '/arahan/kadis', '/admin/pegawai', '/admin/impor', '/tim/bagi-tugas', '/kepatuhan'],
-        'ketua.berusaha@brief.test' => ['/arahan/kadis', '/admin/pegawai', '/kepatuhan', '/dashboard'],
-        'kabid.pelayanan@brief.test' => ['/tim/dashboard'],
-        'kadis@brief.test' => ['/tim/dashboard'],
+        'ketua.berusaha@brief.test' => ['/arahan/kadis', '/admin/pegawai', '/admin/tupoksi', '/kepatuhan', '/dashboard'],
+        'kabid.pelayanan@brief.test' => ['/tim/dashboard', '/admin/tupoksi'],
+        'kadis@brief.test' => ['/tim/dashboard', '/admin/tupoksi'],
         'admin@brief.test' => ['/admin/audit', '/admin/proses'],
     ];
 
@@ -56,7 +53,7 @@ test('setiap halaman BRIEF dapat dibuka sesuai peran', function () {
             }
         }
     }
-    // Profil pegawai & tinjau setup
+    // Profil pegawai
     $kadis = User::where('email', 'kadis@brief.test')->first();
     $staf = User::where('email', 'staf@brief.test')->first();
     Akses::reset();
@@ -64,11 +61,12 @@ test('setiap halaman BRIEF dapat dibuka sesuai peran', function () {
     if ($r->status() !== 200) {
         $gagal[] = 'profil pegawai => '.$r->status().' '.($r->exception?->getMessage() ?? '');
     }
-    $setup = SetupJabatan::where('status', 'diajukan')->first();
-    Akses::reset();
-    $r = $this->actingAs($kadis)->get('/setup/'.$setup->id.'/tinjau');
-    if ($r->status() !== 200) {
-        $gagal[] = 'tinjau setup => '.$r->status().' '.($r->exception?->getMessage() ?? '');
+    // Formulir setup sudah dihapus: tautan lama diarahkan ke beranda
+    foreach (['/setup', '/setup/progres', '/setup/1/tinjau'] as $url) {
+        Akses::reset();
+        if (! $this->get($url)->isRedirect('/beranda')) {
+            $gagal[] = "$url seharusnya diarahkan ke beranda";
+        }
     }
     $tugas = Tugas::where('pic_user_id', $staf->id)->where('tanggal', today()->toDateString())->whereNull('status_inisiatif')->first();
     if ($tugas) {
