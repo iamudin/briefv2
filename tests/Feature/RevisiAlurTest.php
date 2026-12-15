@@ -30,7 +30,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Revisi alur berjenjang:
- *  1. SIAP Eselon IV & staf baru muncul setelah tugas pertama dari atasan;
+ *  1. SIAP muncul sesuai jadwal untuk semua bawahan (revisi 2026-12-15; sebelumnya menunggu tugas pertama);
  *  2. lampiran tugas khusus saat bagi tugas;
  *  3. Eselon III memakai Bagi Tugas & Verifikasi seperti Eselon IV (Arahan Bidang dihapus);
  *  4. Bebas Tugas (cuti / izin / sakit) → tidak menerima instruksi & tidak dinilai.
@@ -65,52 +65,46 @@ function masukSebagai(User $u): User
     return $u;
 }
 
-test('tombol SIAP Eselon IV dan staf muncul setelah tugas pertama dari atasan', function () {
-    // Hari kerja pukul 10.00 (setelah batas SIAP 08.45) agar hasil tidak bergantung jam uji.
+test('tombol SIAP muncul sesuai jadwal untuk semua bawahan tanpa menunggu tugas dari atasan', function () {
+    // Revisi 2026-12-15: SIAP dibuka jam buka SIAP (07.20) s.d. batas SIAP (08.00) untuk staf maupun eselon.
     // (Tanpa unggahan berkas: perjalanan waktu mengganggu berkas sementara Livewire.)
-    $this->travelTo(Date::parse('next monday 10:00'));
-    $svc = app(TugasService::class);
+    $senin = Date::parse('next monday');
+    $this->travelTo($senin->setTime(7, 10));
 
-    // Staf: tugas rutin (terbit otomatis, tanpa pemberi orang) bukan pemicu
-    Tugas::create(['tanggal' => today()->toDateString(), 'judul' => 'Rutin pagi', 'sumber' => 'rutin', 'pic_user_id' => $this->staf1->id,
-        'pic_jabatan_id' => $this->jStaf->id, 'pemberi_jabatan_id' => $this->jKetua->id]);
+    // Sebelum 07.20: tombol belum muncul, SIAP ditolak
     masukSebagai($this->staf1);
-    Livewire::test('pages::brief.hari-ini')->assertSeeHtml('data-siap-menunggu')->assertSee('Menunggu tugas dari Ketua Tim Perizinan')
+    Livewire::test('pages::brief.hari-ini')->assertSeeHtml('data-siap-menunggu')->assertSee('Tombol SIAP muncul pukul 07.20')
         ->call('konfirmasiSiap', 1.47, 102.11, 10);
     expect(Siap::where('user_id', $this->staf1->id)->exists())->toBeFalse();
 
-    // Ketua Tim menginstruksikan tugas -> tombol SIAP muncul; batas = 30 menit sejak tugas diterima
-    $svc->beriTugas(['judul' => 'Verifikasi berkas A'], $this->jKetua, $this->ketua, $this->staf1);
-    $this->travel(20)->minutes();
-    Livewire::test('pages::brief.hari-ini')->assertDontSeeHtml('data-siap-menunggu')->assertSee('Tugas pertama dari Ketua Tim Perizinan')
+    // 07.25: muncul untuk staf tanpa tugas apa pun, juga untuk Eselon IV dan Eselon III
+    $this->travelTo($senin->setTime(7, 25));
+    expect(Tugas::count())->toBe(0);
+    Livewire::test('pages::brief.hari-ini')->assertDontSeeHtml('data-siap-menunggu')->assertSee('SIAP 07.20–08.00')->assertSee('batas laporan 15.00')
         ->call('konfirmasiSiap', 1.47, 102.11, 10);
     expect(Siap::where('user_id', $this->staf1->id)->first()->terlambat)->toBeFalse();
+    foreach ([[$this->ketua, '15.30'], [$this->kabid, '16.00']] as [$pejabat, $batasLapor]) {
+        masukSebagai($pejabat);
+        Livewire::test('pages::brief.hari-ini')->assertDontSeeHtml('data-siap-menunggu')->assertSee('batas laporan '.$batasLapor)
+            ->call('konfirmasiSiap', 1.47, 102.11, 10);
+    }
+    expect(Siap::whereIn('user_id', [$this->ketua->id, $this->kabid->id])->count())->toBe(2);
 
-    // Tugas yang diteruskan (diturunkan) juga memicu SIAP
-    $induk = $svc->beriTugas(['judul' => 'Dari Kabid'], $this->jKabid, $this->kabid, null, $this->jKetua);
-    expect(Siap::tugasPemicu($this->staf2, $this->jStaf))->toBeNull();
-    $svc->alihkan($induk, $this->staf2, $this->jKetua, $this->ketua);
-    expect(Siap::tugasPemicu($this->staf2, $this->jStaf))->not->toBeNull();
+    // Lewat 08.00 tetap dapat SIAP, tercatat terlambat
+    $this->travelTo($senin->setTime(8, 10));
+    masukSebagai($this->staf2);
+    Livewire::test('pages::brief.hari-ini')->call('konfirmasiSiap', 1.47, 102.11, 10);
+    expect(Siap::where('user_id', $this->staf2->id)->first()->terlambat)->toBeTrue();
 
-    // Eselon IV: pemicu = tugas dari Eselon III ke jabatannya (sudah ada di atas)
-    expect(Siap::perluTugas($this->jKetua))->toBeTrue()
-        ->and(Siap::tugasPemicu($this->ketua, $this->jKetua)?->judul)->toBe('Dari Kabid');
-
-    // Eselon III tetap SIAP tanpa menunggu tugas
-    masukSebagai($this->kabid);
-    expect(Siap::perluTugas($this->jKabid))->toBeFalse();
-    Livewire::test('pages::brief.hari-ini')->assertDontSeeHtml('data-siap-menunggu');
-
-    // Rekap: staf tanpa tugas atasan tidak dianggap "belum SIAP" dan tidak dihitung di indikator SIAP
-    masukSebagai($this->stafKabid);
+    // Rekap: SIAP wajib bagi semua yang bertugas; yang tidak SIAP sampai batas = tidak patuh (siap)
+    $this->travelTo($senin->setTime(10, 0));
     $rows = app(EvaluasiService::class)->hitungRekap(today())->keyBy('user_id');
-    expect($rows[$this->stafKabid->id]['siap_wajib'])->toBeFalse()
-        ->and($rows[$this->stafKabid->id]['kategori'])->not->toBe('siap')
-        ->and($rows[$this->staf1->id]['siap'])->toBeTrue()
+    expect($rows[$this->stafKabid->id]['siap_wajib'])->toBeTrue()
+        ->and($rows[$this->stafKabid->id]['kategori'])->toBe('siap')
         ->and($rows[$this->staf1->id]['siap_tepat'])->toBeTrue()
-        ->and($rows[$this->staf2->id]['siap_wajib'])->toBeTrue();
+        ->and($rows[$this->staf2->id]['siap_tepat'])->toBeFalse();
     $ind = app(EvaluasiService::class)->indikator(today(), today(), [$this->jStaf->id, $this->jStafKabid->id]);
-    expect($ind['siap']['b'])->toBe(2); // staf1 + staf2, tanpa stafKabid
+    expect($ind['siap']['a'])->toBe(2)->and($ind['siap']['b'])->toBe(3);
 });
 
 test('Eselon IV dapat melampirkan berkas pada tugas khusus', function () {
@@ -271,7 +265,9 @@ test('instruksi Kadis menjadi tugas Eselon III, diteruskan berjenjang, laporanny
 
     // 2. Kabid meneruskan ke Ketua Tim (terhitung mengerjakan, tepat waktu), Ketua Tim meneruskan ke staf
     masukSebagai($this->kabid);
-    Livewire::test('pages::brief.bagi-tugas')->assertSee('Laporkan sendiri')
+    // Tombol "SIAP, tindak lanjuti" & "Laporkan sendiri" sudah tidak ada: tugasnya ada di Hari Ini
+    Livewire::test('pages::brief.bagi-tugas')->assertDontSee('SIAP, tindak lanjuti')->assertDontSee('Laporkan sendiri')
+        ->assertSee('Tuntaskan 4 berkas lewat SLA.')
         ->set("alihKe.{$akar->id}", 'j'.$this->jKetua->id)->call('alihkan', $akar->id);
     $akar->refresh();
     expect($akar->status)->toBe('dialihkan')->and($akar->tepat_waktu)->toBeTrue()
@@ -472,35 +468,37 @@ test('setiap notifikasi dan pesan BRIEF juga dikirim ke WhatsApp penerimanya', f
     expect($wa($this->staf1, 'tugas'))->toHaveCount(1);
 });
 
-test('pengingat terjadwal bagi tugas dan SIAP dikirim ke aplikasi dan WhatsApp', function () {
+test('pengingat belum memberi tugas dan SIAP dikirim 15 menit sebelum batas ke aplikasi dan WhatsApp', function () {
     waAktif([$this->kabid, $this->ketua, $this->staf1, $this->staf2, $this->stafKabid]);
     $proses = app(ProsesService::class);
-    $svc = app(TugasService::class);
     $notif = fn (string $jenis) => Notifikasi::where('jenis', $jenis);
+    expect(ProsesService::jamJadwal(ProsesService::daftar()['pengingat_eselon3'][1]))->toBe('07.30')
+        ->and(ProsesService::jamJadwal(ProsesService::daftar()['pengingat_eselon4'][1]))->toBe('08.00')
+        ->and(ProsesService::jamJadwal(ProsesService::daftar()['pengingat_siap'][1]))->toBe('07.45');
 
-    // 07.45: Kabid belum memberi tugas ke 2 bawahan (jabatan Ketua Tim + staf langsung)
+    // 07.30: Kabid sama sekali belum memberi tugas -> diingatkan sekali (aplikasi + WhatsApp)
     $senin = Date::parse('next monday');
-    $this->travelTo($senin->setTime(7, 45));
+    $this->travelTo($senin->setTime(7, 30));
     $proses->jalankan('pengingat_eselon3');
-    $n = $notif('pengingat_bagi')->where('jabatan_id', $this->jKabid->id)->first();
-    expect($n?->isi)->toContain('2 bawahan')
+    expect($notif('pengingat_bagi')->where('jabatan_id', $this->jKabid->id)->first()?->isi)->toContain('Batas memberi tugas pukul 07.45')
         ->and(WhatsappPesan::where('user_id', $this->kabid->id)->where('jenis', 'pengingat_bagi')->exists())->toBeTrue();
     $proses->jalankan('pengingat_eselon3'); // tidak dobel
     expect($notif('pengingat_bagi')->where('jabatan_id', $this->jKabid->id)->count())->toBe(1);
 
-    // 08.15: Ketua Tim baru memberi tugas ke staf1; staf2 belum -> diingatkan (1 bawahan)
-    $this->travelTo($senin->setTime(8, 15));
-    $svc->beriTugas(['judul' => 'Tugas staf satu'], $this->jKetua, $this->ketua, $this->staf1);
-    $proses->jalankan('pengingat_eselon4');
-    expect($notif('pengingat_bagi')->where('jabatan_id', $this->jKetua->id)->first()?->isi)->toContain('1 bawahan');
-
-    // 08.30: SIAP -> hanya staf yang sudah menerima tugas, belum SIAP, dan tidak bebas tugas
-    $svc->beriTugas(['judul' => 'Tugas staf dua'], $this->jKetua, $this->ketua, $this->staf2);
+    // 07.45: SIAP -> semua yang bertugas dan belum SIAP (staf maupun pejabat); yang SIAP / bebas tugas dilewati
+    Siap::create(['user_id' => $this->staf1->id, 'jabatan_id' => $this->jStaf->id, 'tanggal' => today(), 'waktu' => now()]);
     BebasTugas::create(['user_id' => $this->staf2->id, 'jabatan_id' => $this->jStaf->id, 'atasan_jabatan_id' => $this->jKetua->id, 'jenis' => 'sakit',
         'mulai' => today(), 'sampai' => today(), 'keterangan' => 'Sakit.', 'bukti_path' => 'x', 'bukti_nama' => 'x', 'status' => 'disetujui']);
     BebasTugas::lupakanCache();
-    $this->travelTo($senin->setTime(8, 30));
+    $this->travelTo($senin->setTime(7, 45));
     $proses->jalankan('pengingat_siap');
-    expect($notif('pengingat_siap')->pluck('user_id')->all())->toBe([$this->staf1->id])
-        ->and(WhatsappPesan::where('user_id', $this->staf1->id)->where('jenis', 'pengingat_siap')->first()?->teks)->toContain('Tekan SIAP sebelum pukul 08.45');
+    expect($notif('pengingat_siap')->pluck('user_id')->sort()->values()->all())->toBe(collect([$this->kabid->id, $this->ketua->id, $this->stafKabid->id])->sort()->values()->all())
+        ->and(WhatsappPesan::where('user_id', $this->stafKabid->id)->where('jenis', 'pengingat_siap')->first()?->teks)->toContain('Batas SIAP pukul 08.00');
+
+    // 08.00: Ketua Tim sudah mengirim arahan tim -> tidak diingatkan
+    $this->travelTo($senin->setTime(7, 55));
+    app(ArahanService::class)->kirim($this->jKetua, $this->ketua, 'Kerjakan berkas loket.');
+    $this->travelTo($senin->setTime(8, 0));
+    $proses->jalankan('pengingat_eselon4');
+    expect($notif('pengingat_bagi')->where('jabatan_id', $this->jKetua->id)->exists())->toBeFalse();
 });

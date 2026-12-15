@@ -25,6 +25,7 @@ function sebagai(string $email): User
 }
 
 test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', function () {
+    $this->travelTo(today()->setTime(10, 0)); // setelah jam buka SIAP, hari yang sama
     $this->seed(DatabaseSeeder::class);
     $hari = today()->toDateString();
     $kbPel = Jabatan::where('nama', 'Kepala Bidang Pelayanan Perizinan')->first();
@@ -43,13 +44,13 @@ test('alur arahan berjenjang sampai verifikasi, mutasi pejabat, dan Plh', functi
     $ins = InstruksiPrioritas::where('tujuan_jabatan_id', $kbDat->id)->latest('id')->first();
     expect($ins)->not->toBeNull();
 
-    // 2. Kabid Data (Eselon III) menanggapi dan menuntaskan instruksi di Bagi Tugas, lalu membagikan
-    //    arahan + tugas khusus ke Ketua Tim (jabatan pejabat bawahan, kunci "j{id}")
+    // 2. Kabid Data (Eselon III) melihat instruksi di Bagi Tugas (tanpa tombol tanggapi; tugasnya ada di Hari Ini),
+    //    lalu membagikan arahan + tugas khusus ke Ketua Tim (jabatan pejabat bawahan, kunci "j{id}")
     sebagai('kabid.data@brief.test');
     $ktAdu = Jabatan::where('nama', 'Ketua Tim Pengaduan')->first();
+    Livewire::test('pages::brief.hari-ini')->assertSee('Selesaikan 5 pengaduan tertunda hari ini.');
     Livewire::test('pages::brief.bagi-tugas')
-        ->assertSee('SIAP, tindak lanjuti')
-        ->call('tanggapi', $ins->id)
+        ->assertSee('Selesaikan 5 pengaduan tertunda hari ini.')->assertDontSee('SIAP, tindak lanjuti')
         ->set('arahanTim', 'Tim Pengaduan selesaikan pengaduan tertunda sebelum 13.00.')
         ->set('baris.0.judul', 'Tuntaskan 5 pengaduan tertunda')
         ->set('baris.0.pic', 'j'.$ktAdu->id)

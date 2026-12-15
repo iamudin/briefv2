@@ -9,7 +9,6 @@ use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
 use App\Models\Notifikasi;
-use App\Models\Pengaturan;
 use App\Models\Tugas;
 use App\Models\User;
 use App\Support\Jam;
@@ -55,7 +54,7 @@ class TugasService
             'judul' => $butir->uraian,
             'sumber' => 'rutin',
             'output' => $butir->output,
-            'tenggat' => $butir->tenggat ?: Pengaturan::get('jam.batas_laporan'),
+            'tenggat' => $butir->tenggat ?: Jam::teks(Jam::kunciLaporan($pic)),
             'pemberi_jabatan_id' => $pemberi?->id,
             'butir_rutin_id' => $butir->id,
             'pic_jabatan_id' => $pic->id,
@@ -83,9 +82,17 @@ class TugasService
         return $n;
     }
 
+    /** Pegawai bebas tugas (cuti / izin / sakit) dan jabatan yang pemegangnya bebas tugas tanpa Plh tidak menerima tugas. */
+    protected function pastikanBertugas(User|Jabatan|null $ke): void
+    {
+        $bebas = $ke instanceof User ? BebasTugas::untuk($ke) : $ke?->bebasTugasHariIni();
+        abort_if($bebas !== null, 422, 'Penerima sedang bebas tugas hari ini.');
+    }
+
     /** Buat tugas khusus dari atasan (ke staf atau ke jabatan pejabat). */
     public function beriTugas(array $data, Jabatan $pemberi, User $olehUser, ?User $staf = null, ?Jabatan $kePejabat = null): Tugas
     {
+        $this->pastikanBertugas($staf ?? $kePejabat);
         $tugas = Tugas::create([
             'tanggal' => $data['tanggal'] ?? now()->toDateString(),
             'judul' => $data['judul'],
@@ -94,7 +101,7 @@ class TugasService
             'output' => $data['output'] ?? null,
             'lampiran_path' => $data['lampiran_path'] ?? null,
             'lampiran_nama' => $data['lampiran_nama'] ?? null,
-            'tenggat' => $data['tenggat'] ?? Pengaturan::get('jam.batas_laporan'),
+            'tenggat' => $data['tenggat'] ?? Jam::teks(Jam::kunciLaporan($staf?->jabatan ?? $kePejabat)),
             'pic_user_id' => $staf?->id,
             'pic_jabatan_id' => $staf ? $staf->jabatan_id : $kePejabat?->id,
             'pemberi_jabatan_id' => $pemberi->id,
@@ -113,6 +120,7 @@ class TugasService
      */
     public function alihkan(Tugas $tugas, User|Jabatan $ke, Jabatan $oleh, User $olehUser): Tugas
     {
+        $this->pastikanBertugas($ke);
         $tujuan = $ke instanceof User
             ? ['pic_user_id' => $ke->id, 'pic_jabatan_id' => $ke->jabatan_id]
             : ['pic_user_id' => null, 'pic_jabatan_id' => $ke->id];

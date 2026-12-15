@@ -19,6 +19,7 @@ class Arahan extends Model
             'diperbarui_at' => 'datetime',
             'batas_at' => 'datetime',
             'terlambat' => 'boolean',
+            'otomatis' => 'boolean',
         ];
     }
 

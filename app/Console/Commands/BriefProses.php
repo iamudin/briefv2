@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('brief:proses {proses : terbit|pengingat_eselon3|pengingat_eselon4|pengingat_siap|prioritas|pengingat_laporan|evaluasi|tutup|retensi} {--paksa : jalankan walau bukan hari kerja}')]
+#[Signature('brief:proses {proses : kunci proses, lihat ProsesService::daftar() (mis. terbit, arahan_kadis, pengingat_eselon3, pengingat_laporan, evaluasi)} {--paksa : jalankan walau bukan hari kerja}')]
 #[Description('Jalankan proses otomatis BRIEF (dipanggil scheduler).')]
 class BriefProses extends Command
 {

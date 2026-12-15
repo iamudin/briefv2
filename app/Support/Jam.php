@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Jabatan;
 use App\Models\Pengaturan;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Date;
@@ -35,6 +36,28 @@ class Jam
     public static function batasArahan(string $tingkat, ?CarbonInterface $tanggal = null): CarbonInterface
     {
         return static::batas('batas_'.$tingkat, $tanggal);
+    }
+
+    /** Kunci batas laporan menurut jenjang pelapor: staf/pendukung, Eselon IV/Ketua Tim, Eselon III/JF Madya. */
+    public static function kunciLaporan(?Jabatan $jabatan): string
+    {
+        return match ($jabatan?->jenjang?->tingkatArahan()) {
+            'eselon3' => 'batas_laporan_eselon3',
+            'eselon4' => 'batas_laporan_eselon4',
+            default => 'batas_laporan',
+        };
+    }
+
+    /** Batas membuat laporan / mengerjakan tugas bagi pemegang jabatan ini. */
+    public static function batasLaporan(?Jabatan $jabatan, ?CarbonInterface $tanggal = null): CarbonInterface
+    {
+        return static::batas(static::kunciLaporan($jabatan), $tanggal);
+    }
+
+    /** Jam "HH.MM" dikurangi sejumlah menit, mis. kurangi('07.45', 15) = "07.30". */
+    public static function kurangi(string $jam, int $menit): string
+    {
+        return static::pada($jam)->subMinutes($menit)->format('H.i');
     }
 
     /** Sisa waktu yang ramah dibaca, mis. "sisa 15 mnt" atau "lewat 6 mnt". */

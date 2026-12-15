@@ -39,6 +39,7 @@ class Tugas extends Model
             'tanggal' => Tanggal::class,
             'dibawa_dari' => Tanggal::class,
             'selesai_at' => 'datetime',
+            'pengingat_lapor_at' => 'datetime',
             'tepat_waktu' => 'boolean',
         ];
     }
@@ -109,18 +110,6 @@ class Tugas extends Model
         }
 
         return $q->where('pic_user_id', $user->id);
-    }
-
-    /**
-     * Tugas yang diinstruksikan / diteruskan atasan kepada pemiliknya (pemicu tombol SIAP):
-     * diberikan seseorang (bukan terbit otomatis dari tupoksi), bukan inisiatif sendiri,
-     * dan bukan tugas tertunda yang terbawa dari hari sebelumnya.
-     */
-    public function scopePemicuSiap(Builder $q): Builder
-    {
-        return $q->whereNotNull('pemberi_user_id')->whereNull('dibawa_dari')
-            ->where('sumber', '!=', 'inisiatif')->where('status', '!=', 'batal')
-            ->where(fn ($w) => $w->whereNull('pemberi_jabatan_id')->orWhereNull('pic_jabatan_id')->orWhereColumn('pemberi_jabatan_id', '!=', 'pic_jabatan_id'));
     }
 
     /**

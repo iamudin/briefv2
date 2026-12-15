@@ -69,14 +69,16 @@ class EvaluasiService
     /**
      * Hitung (dan simpan) rekap per pegawai untuk satu tanggal.
      * Untuk hari ini dihitung sampai jam sekarang: kategori "belum SIAP"
-     * baru berlaku setelah batas SIAP, "tidak melapor" setelah batas laporan.
+     * baru berlaku setelah batas SIAP, "tidak melapor" setelah batas laporan jenjangnya
+     * (staf, Eselon IV / Ketua Tim, Eselon III / JF Madya).
      */
     public function hitungRekap(?CarbonInterface $tanggal = null): Collection
     {
         $tgl = Carbon::parse(($tanggal ?? now())->toDateString());
         $d = $tgl->toDateString();
         $isToday = $tgl->isToday();
-        $lewatLapor = ! $isToday || now()->gte(Jam::batas('batas_laporan', $tgl));
+        $batasSiap = Siap::batas($tgl);
+        $lewatSiap = ! $isToday || now()->gte($batasSiap);
 
         // Pegawai bebas tugas (cuti/izin/sakit disetujui) dikecualikan dari penilaian hari itu
         $bebas = BebasTugas::userIdsPada($d);
@@ -86,10 +88,8 @@ class EvaluasiService
         $users = $this->penerima()->whereNotIn('id', $bebas)->values();
         $holder = $users->filter(fn ($u) => $u->jabatan->isPejabat())->mapWithKeys(fn ($u) => [$u->jabatan_id => $u->id]);
 
+        // SIAP wajib bagi semua pegawai yang bertugas (tombol muncul sesuai jadwal, tanpa menunggu tugas)
         $siaps = Siap::where('tanggal', $d)->get()->keyBy('user_id');
-
-        // Eselon IV & staf: SIAP baru wajib setelah tugas pertama dari atasan; batasnya ikut jam tugas itu datang
-        $pemicu = $this->pemicuSiap($d, $holder);
 
         // Tugas yang diteruskan ke bawahan terhitung sudah dikerjakan penerusnya (tepat waktu bila diteruskan sebelum tenggat)
         $tugas = Tugas::where('tanggal', $d)->where(fn ($q) => $q->aktif()->orWhere('status', 'dialihkan'))
@@ -119,28 +119,28 @@ class EvaluasiService
         $rows = collect();
         foreach ($users as $u) {
             $s = $siaps[$u->id] ?? null;
-            $wajib = ! Siap::perluTugas($u->jabatan) || isset($pemicu[$u->id]) || $s !== null;
-            $batasSiap = Siap::batasUntuk($pemicu[$u->id] ?? null, $tgl);
-            $lewatSiap = ! $isToday || now()->gte($batasSiap);
+            $lewatLapor = ! $isToday || now()->gte(Jam::batasLaporan($u->jabatan, $tgl));
             $t = $perUser[$u->id] ?? ['total' => 0, 'tuntas' => 0, 'tepat' => 0, 'inisiatif' => 0];
             $nLap = (int) ($lap[$u->id]->n ?? 0);
             $nBukti = (int) ($lap[$u->id]->b ?? 0);
             $lokasi = $s ? $s->statusLokasi() : null;
 
+            // Tidak melapor sampai batas jenjangnya: staf tanpa laporan sama sekali; pejabat yang punya tugas
+            // tetapi tidak satu pun dilaporkan atau diteruskan ke bawahan.
+            $tidakLapor = $u->jabatan->isPejabat() ? $t['total'] > 0 && $t['tuntas'] === 0 && $nLap === 0 : $nLap === 0;
+
             $kategori = null;
-            if (! $s && $wajib && $lewatSiap) {
+            if (! $s && $lewatSiap) {
                 $kategori = 'siap';
             } elseif ($s && $lokasi === 'luar' && $s->lat !== null) {
                 $kategori = 'area';
-            } elseif ($nLap === 0 && $lewatLapor && ! $u->jabatan->isPejabat()) {
+            } elseif ($tidakLapor && $lewatLapor) {
                 $kategori = 'lapor';
             }
 
             $skor = 0;
             if ($s) {
                 $skor += $s->waktu->lte($batasSiap) ? 30 : 20;
-            } elseif (! $wajib) {
-                $skor += 30; // belum ada tugas dari atasan: SIAP tidak dapat dilakukan, tidak mengurangi skor
             }
             if ($nLap > 0) {
                 $skor += 30;
@@ -157,7 +157,7 @@ class EvaluasiService
                 'unit_id' => $u->jabatan->unit_id,
                 'siap' => (bool) $s,
                 'siap_tepat' => $s ? $s->waktu->lte($batasSiap) : false,
-                'siap_wajib' => $wajib,
+                'siap_wajib' => true,
                 'lokasi' => $lokasi,
                 'tugas_total' => $t['total'],
                 'tugas_tuntas' => $t['tuntas'],
@@ -177,25 +177,6 @@ class EvaluasiService
         }
 
         return $rows;
-    }
-
-    /**
-     * Jam tugas pertama dari atasan (pemicu SIAP) per pegawai pada suatu tanggal.
-     *
-     * @param  Collection|array  $holder  jabatan_id pejabat => user_id pemegangnya
-     * @return array<int, CarbonInterface> user_id => created_at tugas pertama
-     */
-    public function pemicuSiap(string $tanggal, Collection|array $holder): array
-    {
-        $pemicu = [];
-        foreach (Tugas::where('tanggal', $tanggal)->pemicuSiap()->get(['pic_user_id', 'pic_jabatan_id', 'created_at']) as $t) {
-            $uid = $t->pic_user_id ?? ($holder[$t->pic_jabatan_id] ?? null);
-            if ($uid && (! isset($pemicu[$uid]) || $t->created_at->lt($pemicu[$uid]))) {
-                $pemicu[$uid] = $t->created_at;
-            }
-        }
-
-        return $pemicu;
     }
 
     /** Pastikan rekap hari ini mutakhir (dipanggil saat dashboard dibuka). */

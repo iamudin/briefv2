@@ -29,7 +29,7 @@ new #[Title('Proses Terjadwal')] class extends Component {
                 <div class="flex items-center gap-3 border-b border-line py-3 last:border-0">
                     <div class="flex min-w-0 flex-1 flex-col">
                         <span class="text-sm font-bold">{{ $label }}</span>
-                        <span class="text-xs text-muted">Jadwal: {{ str_starts_with($jam, 'jam.') ? \App\Models\Pengaturan::get($jam) : $jam }}{{ $last ? ' · terakhir '.\Illuminate\Support\Carbon::parse($last['waktu'])->format('d/m H.i').' — '.$last['hasil'] : '' }}</span>
+                        <span class="text-xs text-muted">Jadwal: {{ \App\Services\ProsesService::jamJadwal($jam) ?? $jam }}{{ $last ? ' · terakhir '.\Illuminate\Support\Carbon::parse($last['waktu'])->format('d/m H.i').' — '.$last['hasil'] : '' }}</span>
                     </div>
                     <button wire:click="jalankan('{{ $k }}')" wire:confirm="Jalankan '{{ $label }}' sekarang?" class="b-btn-outline min-h-9 shrink-0 text-xs">Jalankan</button>
                 </div>

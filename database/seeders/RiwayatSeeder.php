@@ -196,9 +196,10 @@ class RiwayatSeeder
             if (mt_rand(1, 1000) > $p * 1000 + ($u->jabatan->isPejabat() ? 80 : 0)) {
                 continue;
             }
-            $w = Jam::pada('07.35', $d)->addMinutes(mt_rand(0, 68))->addSeconds(mt_rand(0, 59));
+            // SIAP dibuka jam buka SIAP (07.20) s.d. batas SIAP (08.00); sesudahnya terlambat
+            $w = Siap::buka($d)->addMinutes(mt_rand(0, max(1, (int) Siap::buka($d)->diffInMinutes(Siap::batas($d)) - 1)))->addSeconds(mt_rand(0, 59));
             if (mt_rand(1, 100) > $p * 100 + 10) {
-                $w = Jam::pada('08.46', $d)->addMinutes(mt_rand(0, 40));
+                $w = Siap::batas($d)->addMinutes(mt_rand(1, 40));
             }
             if ($w->gt($sampai)) {
                 continue;
@@ -222,7 +223,7 @@ class RiwayatSeeder
                 'lat' => $lat, 'lng' => $lng, 'akurasi_m' => mt_rand(5, 25), 'lokasi_kerja_id' => ($luar || $dinas) ? $kantor->id : $lok->id,
                 'jarak_m' => $jarak, 'dalam_radius' => ! $luar && ! $dinas, 'dinas_luar' => $dinas,
                 'tujuan_dinas_luar' => $dinas ? ['Dinas PUPR – koordinasi rekomendasi teknis', 'Kawasan industri – verifikasi lapangan', 'Kantor camat – sosialisasi perizinan'][mt_rand(0, 2)] : null,
-                'terlambat' => $w->gt(Jam::pada('08.45', $d)), 'created_at' => now(), 'updated_at' => now(),
+                'terlambat' => $w->gt(Siap::batas($d)), 'created_at' => now(), 'updated_at' => now(),
             ];
             $siapOk[$u->id] = true;
         }
@@ -324,7 +325,7 @@ class RiwayatSeeder
             $tugasIns($insPm, ['status' => 'baru']);
             Arahan::where('tanggal', $d->toDateString())->where('pengirim_jabatan_id', $j['KB_PEL']->id)->update([
                 'isi' => 'Tim Perizinan Berusaha selesaikan 3 berkas lewat SLA sebelum 11.30. Front Office MPP buka 4 loket tepat 08.00.',
-                'dikirim_at' => Jam::pada('07.52', $d), 'terlambat' => false,
+                'dikirim_at' => Jam::pada('07.38', $d), 'terlambat' => false,
             ]);
             // Instruksi Kadis yang diteruskan Kabid Pelayanan ke Ketua Tim Berusaha (jabatan) — diturunkan ketua ke anggota
             Tugas::create([

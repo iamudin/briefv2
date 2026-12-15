@@ -35,17 +35,10 @@ new #[Title('Hari Ini')] class extends Component {
         return BebasTugas::untuk(auth()->user());
     }
 
-    /** Tugas pertama hari ini yang diinstruksikan / diteruskan atasan (pemicu tombol SIAP). */
-    #[Computed]
-    public function pemicu(): ?Tugas
-    {
-        return Siap::tugasPemicu(auth()->user(), $this->jabatan);
-    }
-
-    /** Eselon IV & staf: SIAP baru muncul setelah tugas pertama dari atasan. */
+    /** Tombol SIAP muncul untuk semua pegawai mulai jam buka SIAP (tanpa menunggu tugas dari atasan). */
     public function bolehSiap(): bool
     {
-        return ! $this->bebas && (! Siap::perluTugas($this->jabatan) || $this->pemicu !== null);
+        return ! $this->bebas && now()->gte(Siap::buka());
     }
 
     #[Computed]
@@ -84,9 +77,8 @@ new #[Title('Hari Ini')] class extends Component {
 
             return;
         }
-        unset($this->pemicu);
         if (! $this->bolehSiap()) {
-            Flux::toast(variant: 'warning', text: $this->bebas ? 'Anda sedang bebas tugas hari ini.' : 'Tombol SIAP muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari ini.');
+            Flux::toast(variant: 'warning', text: $this->bebas ? 'Anda sedang bebas tugas hari ini.' : 'SIAP dibuka pukul '.Siap::buka()->format('H.i').'.');
 
             return;
         }
@@ -100,7 +92,7 @@ new #[Title('Hari Ini')] class extends Component {
             'lat' => $lat, 'lng' => $lng, 'akurasi_m' => $akurasi,
             'dinas_luar' => $this->dinasLuar,
             'tujuan_dinas_luar' => $this->dinasLuar ? $this->tujuan : null,
-            'terlambat' => now()->gt(Siap::batasUntuk($this->pemicu?->created_at)),
+            'terlambat' => now()->gt(Siap::batas()),
         ] + $geo);
         unset($this->siap);
         Flux::toast(variant: 'success', text: 'SIAP tercatat pukul '.now()->format('H.i').'. Selamat bekerja!');
@@ -114,7 +106,8 @@ new #[Title('Hari Ini')] class extends Component {
     $selesai = $aktif->filter(fn ($t) => in_array($t->status, ['dilaporkan', 'tuntas', 'dialihkan']))->count();
     $pct = $aktif->count() ? round($selesai * 100 / $aktif->count()) : 0;
     $siap = $this->siap;
-    $batasSiap = \App\Models\Siap::batasUntuk($this->pemicu?->created_at);
+    $batasSiap = \App\Models\Siap::batas();
+    $batasLapor = \App\Support\Jam::batasLaporan($this->jabatan);
     $bebas = $this->bebas;
     $bolehSiap = $this->bolehSiap();
 @endphp
@@ -135,23 +128,17 @@ new #[Title('Hari Ini')] class extends Component {
                     </div>
                 </section>
             @elseif (! $siap && ! $bolehSiap)
-                {{-- Menunggu tugas pertama dari atasan; periksa ulang tiap 30 detik --}}
+                {{-- Sebelum jam buka SIAP; tombol muncul sendiri (periksa ulang tiap 30 detik) --}}
                 <section class="b-card flex items-start gap-3 border-gold-200 bg-gold-50/60" wire:poll.30s data-siap-menunggu>
                     <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-gold-700"><flux:icon name="clock" class="size-6" /></div>
                     <div class="flex flex-col gap-0.5">
-                        <span class="text-[15px] font-bold text-gold-800">Menunggu tugas dari {{ $this->jabatan?->atasan?->nama ?? 'atasan' }}</span>
-                        <span class="text-xs text-muted">Tombol SIAP muncul setelah atasan menginstruksikan atau meneruskan tugas pertama hari ini. Sambil menunggu, kerjakan tugas rutin dari tupoksi Anda.</span>
+                        <span class="text-[15px] font-bold text-gold-800">Tombol SIAP muncul pukul {{ \App\Models\Siap::buka()->format('H.i') }}</span>
+                        <span class="text-xs text-muted">Tekan SIAP antara {{ \App\Models\Siap::buka()->format('H.i') }} dan {{ $batasSiap->format('H.i') }}, tanpa menunggu tugas dari atasan.</span>
                     </div>
                 </section>
             @else
             <section class="b-card flex flex-col gap-3" x-data="briefLokasi()">
                 @if (! $siap)
-                    @if ($this->pemicu)
-                        <div class="rounded-xl bg-navy-50 px-3 py-2 text-xs text-navy-900">
-                            <b>Tugas pertama dari {{ $this->pemicu->pemberiJabatan?->nama ?? 'atasan' }}</b> · {{ $this->pemicu->created_at->format('H.i') }}<br>
-                            <span class="text-muted">{{ \Illuminate\Support\Str::limit($this->pemicu->judul, 90) }}</span>
-                        </div>
-                    @endif
                     <div class="flex items-center gap-2 text-[13px] font-semibold"
                          :class="status === 'gagal' ? 'text-gold-800' : 'text-green-800'">
                         <flux:icon name="map-pin" class="size-[18px]" />
@@ -179,7 +166,7 @@ new #[Title('Hari Ini')] class extends Component {
                         SIAP
                     </button>
                     <span class="text-[11px] text-muted">
-                        Batas SIAP {{ $batasSiap->format('H.i') }} · batas laporan {{ \App\Support\Jam::teks('batas_laporan') }}.
+                        SIAP {{ \App\Models\Siap::buka()->format('H.i') }}–{{ $batasSiap->format('H.i') }} · batas laporan {{ $batasLapor->format('H.i') }}.
                         @if (now()->gt($batasSiap)) <b class="text-red-700">Sudah lewat batas SIAP ({{ \App\Support\Jam::sisa($batasSiap) }}).</b> @endif
                     </span>
                 @else
@@ -199,7 +186,7 @@ new #[Title('Hari Ini')] class extends Component {
             {{-- Arahan --}}
             <section class="flex flex-col gap-1.5 rounded-2xl bg-navy-900 p-4 text-white lg:p-5">
                 @if ($this->arahanAtasan)
-                    <span class="b-kicker text-gold-500">Dari {{ $this->arahanAtasan->pengirimJabatan->nama }} · {{ $this->arahanAtasan->dikirim_at->format('H.i') }}</span>
+                    <span class="b-kicker text-gold-500">Dari {{ $this->arahanAtasan->pengirimJabatan->nama }} · {{ $this->arahanAtasan->dikirim_at->format('H.i') }}{{ $this->arahanAtasan->otomatis ? ' · diteruskan otomatis' : '' }}</span>
                     <p class="text-[15px] font-medium leading-relaxed">{{ $this->arahanAtasan->isi }}</p>
                 @else
                     <span class="b-kicker text-gold-500">Arahan atasan</span>

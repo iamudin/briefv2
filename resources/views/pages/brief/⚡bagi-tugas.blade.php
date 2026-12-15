@@ -126,8 +126,9 @@ new #[Title('Bagi Tugas')] class extends Component {
     }
 
     /**
-     * Instruksi prioritas Kadis untuk jabatan saya hari ini (tanggapi ≤ 30 menit). Instruksi adalah tugas
-     * dari atasan: dilaporkan lewat Lapor Tugas atau diteruskan ke bawahan, lalu diverifikasi Kadis.
+     * Instruksi prioritas Kadis untuk jabatan saya hari ini (ditampilkan sebagai informasi). Instruksi adalah
+     * tugas dari atasan yang sudah ada di Hari Ini: dilaporkan dari sana atau diturunkan ke anggota lewat
+     * "Tugas masuk"; tanggapan tercatat otomatis saat melapor atau meneruskan, lalu diverifikasi Kadis.
      */
     #[Computed]
     public function instruksi()
@@ -170,15 +171,6 @@ new #[Title('Bagi Tugas')] class extends Component {
     {
         return Arahan::where('pengirim_jabatan_id', $this->jabatan->id)->where('tanggal', '<', today()->toDateString())
             ->with('pengirimUser')->orderByDesc('tanggal')->limit(7)->get();
-    }
-
-    public function tanggapi(int $id): void
-    {
-        $ins = $this->instruksi->firstWhere('id', $id);
-        abort_unless($ins, 404);
-        app(ArahanService::class)->tanggapi($ins, auth()->user());
-        unset($this->instruksi);
-        Flux::toast(variant: 'success', text: 'Instruksi ditanggapi '.now()->format('H.i').'.');
     }
 
     public function tambahBaris(): void
@@ -283,7 +275,8 @@ new #[Title('Bagi Tugas')] class extends Component {
             }
             $ke = $this->target($b['pic']);
             $file = $this->lampiran[$i] ?? null;
-            $data = ['judul' => $b['judul'], 'tenggat' => str_replace(':', '.', $b['tenggat'] ?: '14.30'), 'output' => $b['output'] ?: null, 'arahan_id' => $arahan->id];
+            $tenggat = $b['tenggat'] ?: Jam::teks(Jam::kunciLaporan($ke instanceof User ? $ke->jabatan : $ke));
+            $data = ['judul' => $b['judul'], 'tenggat' => str_replace(':', '.', $tenggat), 'output' => $b['output'] ?: null, 'arahan_id' => $arahan->id];
             if ($file) {
                 $data['lampiran_path'] = $file->store('tugas-lampiran/'.now()->format('Y/m'), 'local');
                 $data['lampiran_nama'] = mb_substr($file->getClientOriginalName(), 0, 250);
@@ -308,6 +301,7 @@ new #[Title('Bagi Tugas')] class extends Component {
     $tingkat = $jab->jenjang->tingkatArahan() ?? 'eselon4';
     $batas = \App\Support\Jam::batasArahan($tingkat);
     $teksBatas = \App\Support\Jam::teks('batas_'.$tingkat);
+    $mulai = \App\Support\Jam::teks('batas_kadis');
     $anggota = $this->anggota;
     $beban = $this->beban;
     $maks = max(6, collect($beban)->max() ?? 0);
@@ -325,7 +319,7 @@ new #[Title('Bagi Tugas')] class extends Component {
 @endphp
 <div>
     <x-brief.hero :kicker="\App\Support\Jam::tanggal().' · '.now()->format('H.i')" title="Bagi Tugas ke Anggota"
-        :badge="$a ? ($a->terlambat ? 'Terkirim '.$a->dikirim_at->format('H.i').' · terlambat' : 'Tepat waktu ✓') : 'Batas '.$teksBatas.' · '.\App\Support\Jam::sisa($batas)"
+        :badge="$a ? ($a->otomatis ? 'Diteruskan otomatis '.$a->dikirim_at->format('H.i').($a->terlambat ? ' · tidak tepat waktu' : '') : ($a->terlambat ? 'Terkirim '.$a->dikirim_at->format('H.i').' · terlambat' : 'Tepat waktu ✓')) : 'Batas '.$teksBatas.' · '.\App\Support\Jam::sisa($batas)"
         :tone="$a ? ($a->terlambat ? 'red' : 'green') : (now()->gt($batas) ? 'red' : 'gold')">
         <div class="grid grid-cols-2 gap-1 rounded-xl bg-navy-700 p-1">
             <span class="rounded-lg bg-white px-2 py-2 text-center text-xs font-bold text-navy-900 lg:text-sm">Pagi · bagi tugas</span>
@@ -337,29 +331,24 @@ new #[Title('Bagi Tugas')] class extends Component {
         <div class="flex flex-col gap-3 lg:gap-5">
             @foreach ($this->instruksi as $ins)
                 <section class="flex flex-col gap-2 rounded-2xl border-l-4 border-red-700 bg-white p-4 shadow-xs" wire:key="ins-{{ $ins->id }}">
-                    <span class="b-kicker text-red-700">Instruksi prioritas Kadis · tanggapi ≤ {{ $ins->batas_tanggap_at->format('H.i') }}</span>
+                    <span class="b-kicker text-red-700">Instruksi prioritas Kadis · tindak lanjuti ≤ {{ $ins->batas_tanggap_at->format('H.i') }}</span>
                     <span class="text-[15px] font-semibold leading-snug">{{ $ins->isi }}</span>
                     @php $ti = $this->tugasInstruksi[$ins->id] ?? null; @endphp
-                    <span class="text-xs text-muted">Tenggat {{ $ins->tenggat }}. Laporkan sendiri lewat Lapor Tugas atau teruskan ke bawahan (Tugas masuk di bawah); laporan diverifikasi Kepala Dinas.</span>
-                    @if (! $ins->ditanggapi_at)
-                        <button type="button" wire:click="tanggapi({{ $ins->id }})" class="b-btn-danger">SIAP, tindak lanjuti</button>
-                    @elseif ($ins->status !== 'tuntas')
-                        <div class="rounded-[10px] bg-green-100 px-3 py-2 text-xs font-bold text-green-800">Ditanggapi {{ $ins->ditanggapi_at->format('H.i') }}{{ $ins->tanggapTerlambat() ? ' · terlambat' : '' }} · SIAP ditindaklanjuti ✓</div>
-                    @else
+                    <span class="text-xs text-muted">Tenggat {{ $ins->tenggat }}. Sudah ada di daftar tugas <a href="{{ route('hari-ini') }}" wire:navigate class="font-semibold text-navy-700 underline">Hari Ini</a>: laporkan dari sana atau turunkan ke anggota lewat Tugas masuk di bawah. Tanggapan tercatat saat Anda melapor atau meneruskan.</span>
+                    @if ($ins->status === 'tuntas')
                         <div class="rounded-[10px] bg-green-100 px-3 py-2 text-xs font-bold text-green-800">Tuntas · diterima Kepala Dinas {{ $ins->tuntas_at->format('H.i') }}</div>
+                    @elseif ($ins->ditanggapi_at)
+                        <div class="rounded-[10px] bg-green-100 px-3 py-2 text-xs font-bold text-green-800">Ditindaklanjuti {{ $ins->ditanggapi_at->format('H.i') }}{{ $ins->tanggapTerlambat() ? ' · terlambat' : '' }} ✓</div>
                     @endif
                     @if ($ti)
                         <x-brief.jejak :tugas="$ti" />
-                        @if (in_array($ti->status, ['baru', 'dikembalikan'], true))
-                            <a href="{{ route('lapor', $ti) }}" wire:navigate class="b-btn-primary" data-lapor-instruksi="{{ $ins->id }}">{{ $ti->status === 'dikembalikan' ? 'Perbaiki laporan' : 'Laporkan sendiri' }}</a>
-                        @endif
                     @endif
                 </section>
             @endforeach
 
             @if ($this->arahanAtasan)
                 <section class="flex flex-col gap-1 rounded-2xl bg-navy-900 p-4 text-white">
-                    <span class="b-kicker text-gold-500">Dari {{ $this->arahanAtasan->pengirimJabatan->nama }} · {{ $this->arahanAtasan->dikirim_at->format('H.i') }}</span>
+                    <span class="b-kicker text-gold-500">Dari {{ $this->arahanAtasan->pengirimJabatan->nama }} · {{ $this->arahanAtasan->dikirim_at->format('H.i') }}{{ $this->arahanAtasan->otomatis ? ' · otomatis' : '' }}</span>
                     <span class="text-sm font-medium leading-relaxed">{{ $this->arahanAtasan->isi }}</span>
                 </section>
             @else
@@ -425,7 +414,8 @@ new #[Title('Bagi Tugas')] class extends Component {
         <div class="flex flex-col gap-3 lg:gap-5">
             <section class="b-card flex flex-col gap-2.5">
                 <label class="b-h2" for="arahanTim">Arahan untuk tim</label>
-                <textarea id="arahanTim" wire:model="arahanTim" rows="2" class="b-input" placeholder="mis. Prioritaskan berkas mendekati SLA, lapor dengan bukti sebelum 14.30."></textarea>
+                <span class="b-sub">Wajib dikirim {{ $mulai }}–{{ $teksBatas }}, minimal arahan ini. Lewat batas, arahan atasan diteruskan otomatis ke bawahan dan tercatat tidak tepat waktu; bawahan tetap dapat mengerjakan tupoksinya.</span>
+                <textarea id="arahanTim" wire:model="arahanTim" rows="2" class="b-input" placeholder="mis. Prioritaskan berkas mendekati SLA, lapor dengan bukti sebelum {{ \App\Support\Jam::teks('batas_laporan') }}."></textarea>
                 @error('arahanTim')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
 
                 <h2 class="b-h2 mt-1">Tugas khusus hari ini</h2>
@@ -465,7 +455,7 @@ new #[Title('Bagi Tugas')] class extends Component {
                 @endforeach
                 <button type="button" wire:click="tambahBaris" class="min-h-10 rounded-xl border border-dashed border-line-strong text-[13px] font-bold text-navy-900">+ Tambah baris tugas</button>
                 <button type="button" wire:click="bagikan" wire:loading.attr="disabled" class="b-btn-primary h-[50px] text-base">{{ $a ? 'Perbarui & bagikan' : 'Bagikan ke '.$anggota->count().' anggota' }}</button>
-                @if ($a)<span class="text-xs font-semibold text-green-800">Arahan tim terkirim {{ $a->dikirim_at->format('H.i') }}{{ $a->terlambat ? ' (terlambat)' : '' }}.</span>@endif
+                @if ($a)<span class="text-xs font-semibold {{ $a->terlambat ? 'text-red-700' : 'text-green-800' }}">{{ $a->otomatis ? 'Arahan atasan diteruskan otomatis' : 'Arahan tim terkirim' }} {{ $a->dikirim_at->format('H.i') }}{{ $a->terlambat ? ' (tidak tepat waktu)' : '' }}{{ $a->diperbarui_at ? ' · diperbarui '.$a->diperbarui_at->format('H.i') : '' }}.</span>@endif
             </section>
 
             @if ($this->khususHariIni->isNotEmpty())
@@ -486,10 +476,10 @@ new #[Title('Bagi Tugas')] class extends Component {
                 <span class="b-sub">Melekat pada jabatan — dapat dilihat pejabat berikutnya.</span>
                 @forelse ($this->riwayat as $r)
                     <div class="border-b border-line py-2 text-xs last:border-0">
-                        <div class="flex items-center justify-between font-semibold"><span>{{ $r->tanggal->translatedFormat('D, j M') }} · {{ $r->dikirim_at->format('H.i') }}</span>
+                        <div class="flex items-center justify-between font-semibold"><span>{{ $r->tanggal->translatedFormat('D, j M') }} · {{ $r->dikirim_at->format('H.i') }}{{ $r->otomatis ? ' · otomatis' : '' }}</span>
                             <x-brief.status :tone="$r->terlambat ? 'red' : 'green'">{{ $r->terlambat ? 'terlambat' : 'tepat' }}</x-brief.status></div>
                         <p class="mt-0.5 text-muted">{{ \Illuminate\Support\Str::limit($r->isi, 110) }}</p>
-                        <p class="text-[11px] text-muted">oleh {{ $r->pengirimUser?->name ?? '—' }}</p>
+                        <p class="text-[11px] text-muted">oleh {{ $r->pengirimUser?->name ?? ($r->otomatis ? 'sistem (diteruskan otomatis)' : '—') }}</p>
                     </div>
                 @empty
                     <span class="text-xs text-muted">Belum ada riwayat.</span>

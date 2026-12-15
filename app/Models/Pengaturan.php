@@ -11,14 +11,16 @@ class Pengaturan extends Model
 
     public const BAWAAN = [
         'jam.terbit_rutin' => ['06.30', 'Tugas rutin terbit otomatis', 'jam'],
-        'jam.batas_kadis' => ['07.15', 'Batas arahan Kepala Dinas', 'jam'],
-        'jam.batas_eselon3' => ['08.00', 'Batas arahan Eselon III / JF Madya', 'jam'],
-        'jam.batas_eselon4' => ['08.30', 'Batas bagi tugas Eselon IV / Ketua Tim', 'jam'],
-        'jam.batas_siap' => ['08.45', 'Batas SIAP staf', 'jam'],
-        'jam.batas_laporan' => ['14.30', 'Batas laporan staf', 'jam'],
-        'jam.batas_verifikasi' => ['15.00', 'Batas verifikasi & evaluasi harian', 'jam'],
+        'jam.buka_siap' => ['07.20', 'Tombol SIAP mulai muncul (semua pegawai)', 'jam'],
+        'jam.batas_kadis' => ['07.20', 'Arahan Kepala Dinas (belum dikirim → arahan otomatis)', 'jam'],
+        'jam.batas_eselon3' => ['07.45', 'Batas beri tugas Eselon III / JF Madya', 'jam'],
+        'jam.batas_siap' => ['08.00', 'Batas SIAP', 'jam'],
+        'jam.batas_eselon4' => ['08.15', 'Batas beri tugas Eselon IV / Ketua Tim', 'jam'],
+        'jam.batas_laporan' => ['15.00', 'Batas laporan staf', 'jam'],
+        'jam.batas_laporan_eselon4' => ['15.30', 'Batas laporan Eselon IV / Ketua Tim', 'jam'],
+        'jam.batas_laporan_eselon3' => ['16.00', 'Batas laporan Eselon III / JF Madya', 'jam'],
+        'jam.batas_verifikasi' => ['16.30', 'Batas verifikasi & evaluasi harian', 'jam'],
         'menit.tanggap_prioritas' => ['30', 'Batas tanggap instruksi prioritas (menit)', 'aturan'],
-        'menit.tanggap_siap' => ['30', 'Batas SIAP setelah tugas pertama dari atasan (menit)', 'aturan'],
         'aturan.maks_prioritas' => ['3', 'Maksimal instruksi prioritas per hari', 'aturan'],
         'aturan.retensi_koordinat_hari' => ['90', 'Masa simpan koordinat mentah (hari)', 'aturan'],
         'aturan.ulang_teguran' => ['2', 'Tidak patuh berulang per minggu sebelum teguran', 'aturan'],
@@ -31,6 +33,7 @@ class Pengaturan extends Model
         'target.merata' => ['80', 'Target beban kerja merata (%)', 'target'],
         'target.bukti' => ['70', 'Target laporan berbukti (%)', 'target'],
         'target.inisiatif' => ['5', 'Target tugas inisiatif (%)', 'target'],
+        'teks.arahan_otomatis' => ['Selamat pagi. Laksanakan tugas sesuai tupoksi dan rencana kerja masing-masing, tekan SIAP tepat waktu, dan laporkan hasil kerja beserta buktinya sebelum batas laporan.', 'Arahan umum otomatis: dikirim atas nama Kepala Dinas bila sampai jam arahan Kepala Dinas belum ada arahan', 'teks'],
     ];
 
     public static function get(string $kunci, ?string $default = null): ?string

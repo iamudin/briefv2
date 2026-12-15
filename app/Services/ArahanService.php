@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Arahan;
+use App\Models\BebasTugas;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Notifikasi;
@@ -44,8 +45,78 @@ class ArahanService
         foreach ($jabatan->pejabatBawahan() as $b) {
             Notifikasi::kirim($b, null, ($baru ? 'Arahan baru' : 'Arahan diperbarui').' dari '.$jabatan->nama, str($isi)->limit(140), route('beranda'), 'arahan');
         }
+        if ($baru) {
+            $this->teruskanBebasTugas($jabatan, $arahan);
+        }
 
         return $arahan;
+    }
+
+    /**
+     * Arahan otomatis pada jam batas tingkatnya bagi jabatan yang belum mengirim arahan hari ini:
+     * - Kepala Dinas (jam arahan Kadis): arahan umum otomatis dari Jam & Target; sah, tidak terlambat.
+     * - Eselon III / JF Madya dan Eselon IV / Ketua Tim (jam batasnya): arahan atasan diteruskan ke bawahan
+     *   dan tercatat TIDAK tepat waktu, kecuali pemegangnya bebas tugas (hari itu tidak dinilai).
+     *
+     * @return int jumlah arahan otomatis yang dibuat
+     */
+    public function otomatis(string $tingkat): int
+    {
+        $jenjang = match ($tingkat) {
+            'kadis' => ['kadis'],
+            'eselon3' => ['eselon3', 'jf_madya'],
+            'eselon4' => ['eselon4', 'jf_muda'],
+        };
+        $sudah = Arahan::where('tanggal', today()->toDateString())->pluck('pengirim_jabatan_id');
+        $n = 0;
+        foreach (Jabatan::whereIn('jenjang', $jenjang)->where('aktif', true)->whereNotIn('id', $sudah)->with('pegawai', 'plh')->get() as $j) {
+            if (Arahan::where('tanggal', today()->toDateString())->where('pengirim_jabatan_id', $j->id)->exists()) {
+                continue; // sudah diteruskan otomatis karena pemegangnya bebas tugas
+            }
+            $induk = $j->atasan_id ? Arahan::where('tanggal', today()->toDateString())->where('pengirim_jabatan_id', $j->atasan_id)->first() : null;
+            $dinilai = $tingkat !== 'kadis' && $j->pelaksana() && ! $j->bebasTugasHariIni();
+            $this->teruskanOtomatis($j, $induk, terlambat: (bool) $dinilai);
+            $n++;
+        }
+
+        return $n;
+    }
+
+    /**
+     * Buat arahan otomatis atas nama jabatan: isi = arahan atasan (diteruskan) atau arahan umum otomatis.
+     * Bawahan (pejabat & staf yang bertugas) diberi tahu; bawahan pejabat yang bebas tugas ikut diteruskan.
+     */
+    public function teruskanOtomatis(Jabatan $jabatan, ?Arahan $induk, bool $terlambat): Arahan
+    {
+        $tingkat = $jabatan->jenjang->tingkatArahan();
+        $isi = $induk?->isi ?: (string) Pengaturan::get('teks.arahan_otomatis');
+        $arahan = Arahan::create([
+            'tanggal' => today()->toDateString(), 'tingkat' => $tingkat, 'pengirim_jabatan_id' => $jabatan->id, 'pengirim_user_id' => null,
+            'induk_id' => $induk?->id, 'isi' => $isi, 'dikirim_at' => now(), 'batas_at' => Jam::batasArahan($tingkat),
+            'terlambat' => $terlambat, 'otomatis' => true,
+        ]);
+
+        $judul = $induk ? 'Arahan diteruskan otomatis dari '.$jabatan->nama : 'Arahan umum hari ini';
+        foreach ($jabatan->pejabatBawahan() as $b) {
+            Notifikasi::kirim($b, null, $judul, str($isi)->limit(140), route('beranda'), 'arahan');
+        }
+        $bebas = BebasTugas::userIdsPada(today()->toDateString());
+        foreach ($jabatan->stafLangsung()->whereNotIn('id', $bebas) as $u) {
+            Notifikasi::kirim(null, $u, $judul, str($isi)->limit(140), route('hari-ini'), 'arahan');
+        }
+        $this->teruskanBebasTugas($jabatan, $arahan);
+
+        return $arahan;
+    }
+
+    /** Pejabat bawahan yang bebas tugas (tanpa Plh) tidak dapat memberi tugas: arahan langsung diteruskan ke bawahannya. */
+    protected function teruskanBebasTugas(Jabatan $jabatan, Arahan $arahan): void
+    {
+        foreach ($jabatan->pejabatBawahan()->load('pegawai', 'plh') as $b) {
+            if ($b->bebasTugasHariIni() && Arahan::where('tanggal', $arahan->tanggal->toDateString())->where('pengirim_jabatan_id', $b->id)->doesntExist()) {
+                $this->teruskanOtomatis($b, $arahan, terlambat: false);
+            }
+        }
     }
 
     /**
@@ -73,7 +144,7 @@ class ArahanService
                         'tenggat' => $it['tenggat'] ?: '12.00',
                         'batas_tanggap_at' => now()->addMinutes($menit),
                     ]);
-                    Notifikasi::kirim($ins->tujuan, null, 'Instruksi prioritas Kepala Dinas', $ins->isi.' · tanggapi ≤ '.$ins->batas_tanggap_at->format('H.i'), route('tim.bagi'), 'prioritas');
+                    Notifikasi::kirim($ins->tujuan, null, 'Instruksi prioritas Kepala Dinas', $ins->isi.' · tindak lanjuti (laporkan atau teruskan ke bawahan) ≤ '.$ins->batas_tanggap_at->format('H.i'), route('hari-ini'), 'prioritas');
                 }
                 $this->sinkronTugas($arahan, $ins);
                 $simpanIds[] = $ins->id;

@@ -222,7 +222,7 @@ new #[Title('Lapor Tugas')] class extends Component {
             $formBaru = ! $menunggu && ! $tuntas && ! $lewat;
             $sisaBukti = $revisi ? max(0, \App\Services\TugasService::MAKS_BUKTI - $menunggu->buktis->whereNotIn('id', $hapusBuktiLama)->count()) : \App\Services\TugasService::MAKS_BUKTI;
         @endphp
-        <x-brief.hero :kicker="'Tenggat '.$tugas->tenggat.' · batas lapor '.\App\Support\Jam::teks('batas_laporan')" :title="$tugas->judul" :back="route('lapor')"
+        <x-brief.hero :kicker="'Tenggat '.$tugas->tenggat.' · batas lapor '.\App\Support\Jam::batasLaporan(\App\Support\Akses::jabatan())->format('H.i')" :title="$tugas->judul" :back="route('lapor')"
             :badge="$lewat ? 'Sudah lewat' : ($tuntas ? 'Tuntas ✓' : ($menunggu ? ($revisi ? 'Revisi laporan' : 'Menunggu verifikasi') : (now()->gt($tenggat) ? 'Lewat tenggat' : \App\Support\Jam::sisa($tenggat))))"
             :tone="$lewat ? 'red' : ($tuntas ? 'green' : ($menunggu ? 'navy' : (now()->gt($tenggat) ? 'red' : 'gold')))" />
 

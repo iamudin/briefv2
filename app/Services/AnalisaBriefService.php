@@ -15,6 +15,7 @@ use Anthropic\Core\Exceptions\PermissionDeniedException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use App\Jobs\AnalisaBriefAi;
 use App\Models\AnalisaBrief;
+use App\Models\Arahan;
 use App\Models\AuditLog;
 use App\Models\BebasTugas;
 use App\Models\InstruksiPrioritas;
@@ -291,11 +292,14 @@ class AnalisaBriefService
                 'pegawai_penerima_arahan' => $ev->penerima($lingkup)->count(),
                 'pengajuan_bebas_tugas_disetujui_periode_ini' => $this->bebasTugas($dari, $sampai, $lingkup),
                 'jam_batas' => [
-                    'arahan_kepala_dinas' => Jam::teks('batas_kadis'), 'arahan_eselon_iii' => Jam::teks('batas_eselon3'),
-                    'bagi_tugas_eselon_iv' => Jam::teks('batas_eselon4'), 'laporan_staf' => Jam::teks('batas_laporan'), 'verifikasi' => Jam::teks('batas_verifikasi'),
+                    'arahan_kepala_dinas_atau_otomatis' => Jam::teks('batas_kadis'), 'beri_tugas_eselon_iii' => Jam::teks('batas_eselon3'),
+                    'beri_tugas_eselon_iv' => Jam::teks('batas_eselon4'), 'siap_semua_pegawai' => Jam::teks('buka_siap').'–'.Jam::teks('batas_siap'),
+                    'laporan_staf' => Jam::teks('batas_laporan'), 'laporan_eselon_iv' => Jam::teks('batas_laporan_eselon4'),
+                    'laporan_eselon_iii' => Jam::teks('batas_laporan_eselon3'), 'verifikasi' => Jam::teks('batas_verifikasi'),
                 ],
                 'batas_tanggap_instruksi_prioritas_menit' => Pengaturan::int('menit.tanggap_prioritas'),
-                'batas_siap_setelah_tugas_pertama_menit' => Pengaturan::int('menit.tanggap_siap'),
+                'arahan_dikirim_otomatis_periode_ini' => Arahan::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])->where('otomatis', true)
+                    ->when($lingkup !== null, fn ($q) => $q->whereIn('pengirim_jabatan_id', $lingkup))->count(),
             ],
         ];
     }
@@ -416,7 +420,7 @@ class AnalisaBriefService
         return <<<TXT
         Anda adalah analis kinerja organisasi yang membantu {$audiens} di Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu (DPMPTSP) Kabupaten Bengkalis membaca hasil aplikasi BRIEF.
 
-        BRIEF adalah aplikasi akuntabilitas kerja harian berjenjang. Setiap pagi Kepala Dinas mengirim arahan umum dan dapat memberi instruksi prioritas kepada pejabat tertentu (wajib ditanggapi dalam batas menit dan menjadi tugas yang dilaporkan). Eselon III lalu Eselon IV/Ketua Tim membagi tugas kepada bawahan sebelum batas jam masing-masing. Pegawai menekan SIAP (tercatat jam dan lokasi), mengerjakan tugas dari tupoksi, atasan, atau inisiatif sendiri, lalu melapor dengan bukti. Atasan memverifikasi laporan: diterima (tuntas) atau dikembalikan. Tugas yang belum selesai dibawa ke hari berikutnya (disebut tugas macet). Pegawai yang cuti/izin/sakit yang disetujui tidak dihitung.
+        BRIEF adalah aplikasi akuntabilitas kerja harian berjenjang. Setiap pagi Kepala Dinas mengirim arahan umum dan dapat memberi instruksi prioritas kepada pejabat tertentu (wajib ditanggapi dalam batas menit dan menjadi tugas yang dilaporkan). Bila Kepala Dinas belum mengirim arahan sampai jamnya, arahan umum otomatis terkirim. Eselon III lalu Eselon IV/Ketua Tim wajib memberi tugas (minimal arahan) sebelum batas jam masing-masing; bila lewat batas, arahan atasan diteruskan otomatis ke bawahan dan tercatat tidak tepat waktu. Semua pegawai menekan SIAP sesuai jadwal tanpa menunggu tugas (tercatat jam dan lokasi), mengerjakan tugas dari tupoksi, atasan, atau inisiatif sendiri, lalu melapor dengan bukti. Atasan memverifikasi laporan: diterima (tuntas) atau dikembalikan. Tugas yang belum selesai dibawa ke hari berikutnya (disebut tugas macet). Pegawai yang cuti/izin/sakit yang disetujui tidak dihitung.
 
         Lima nilai BRIEF (skor 0–100) dihitung dari komponen berbobot:
         - B Bersama: beban kerja merata 50% + tugas tuntas tepat waktu 50%.

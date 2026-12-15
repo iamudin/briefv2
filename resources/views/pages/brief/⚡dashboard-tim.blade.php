@@ -128,19 +128,17 @@ new #[Title('Dashboard Tim')] class extends Component {
         $out = [];
 
         $siap = Siap::where('tanggal', $tgl->toDateString())->where('user_id', auth()->id())->first();
-        $pemicu = Siap::perluTugas($jab) ? Siap::tugasPemicu(auth()->user(), $jab, $tgl) : null;
-        $bSiap = Siap::batasUntuk($pemicu?->created_at, $tgl);
-        if (! $siap && Siap::perluTugas($jab) && ! $pemicu) {
-            // SIAP baru muncul setelah atasan menginstruksikan / meneruskan tugas pertama
-            $out[] = ['SIAP saya', 'Menunggu tugas pertama dari '.($jab->atasan?->nama ?? 'atasan'), 'tunggu', route('hari-ini'), 'sun'];
+        $bSiap = Siap::batas($tgl);
+        if (! $siap && now()->lt(Siap::buka($tgl))) {
+            $out[] = ['SIAP saya', 'Tombol SIAP muncul '.Siap::buka($tgl)->format('H.i'), 'tunggu', route('hari-ini'), 'sun'];
         } else {
             $out[] = ['SIAP saya', $siap ? 'Terkonfirmasi '.$siap->waktu->format('H.i') : (now()->gt($bSiap) ? 'Belum SIAP · '.Jam::sisa($bSiap) : 'Batas '.$bSiap->format('H.i').' · '.Jam::sisa($bSiap)),
                 $siap ? ($siap->waktu->lte($bSiap) ? 'ok' : 'telat') : (now()->gt($bSiap) ? 'telat' : 'tunggu'), route('hari-ini'), 'sun'];
         }
 
         $ar = Arahan::where('tanggal', $tgl->toDateString())->where('pengirim_jabatan_id', $jab->id)->first();
-        $bAr = Jam::batas('batas_eselon4', $tgl);
-        $out[] = ['Arahan & bagi tugas tim', $ar ? 'Terkirim '.$ar->dikirim_at->format('H.i').($ar->terlambat ? ' · lewat batas '.$bAr->format('H.i') : '') : (now()->gt($bAr) ? 'Belum dikirim · '.Jam::sisa($bAr) : 'Batas '.$bAr->format('H.i').' · '.Jam::sisa($bAr)),
+        $bAr = Jam::batasArahan($jab->jenjang->tingkatArahan() ?? 'eselon4', $tgl);
+        $out[] = ['Arahan & bagi tugas tim', $ar ? ($ar->otomatis ? 'Diteruskan otomatis '.$ar->dikirim_at->format('H.i') : 'Terkirim '.$ar->dikirim_at->format('H.i')).($ar->terlambat ? ' · lewat batas '.$bAr->format('H.i') : '') : (now()->gt($bAr) ? 'Belum dikirim · '.Jam::sisa($bAr) : 'Batas '.$bAr->format('H.i').' · '.Jam::sisa($bAr)),
             $ar ? ($ar->terlambat ? 'telat' : 'ok') : (now()->gt($bAr) ? 'telat' : 'tunggu'), route('tim.bagi'), 'user-group'];
 
         $masuk = Tugas::where('tanggal', $tgl->toDateString())->where('pic_jabatan_id', $jab->id)->whereNull('pic_user_id')

@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Casts\Tanggal;
-use App\Enums\Jenjang;
 use App\Support\Jam;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -27,35 +26,18 @@ class Siap extends Model
     }
 
     /**
-     * Eselon IV / Ketua Tim, staf, dan tim pendukung: tombol SIAP baru muncul setelah atasan
-     * menginstruksikan / meneruskan tugas pertama hari itu. Eselon III tetap SIAP tanpa menunggu tugas.
+     * Tombol SIAP muncul otomatis untuk semua bawahan Kepala Dinas (staf, pendukung, Eselon IV / Ketua Tim,
+     * Eselon III / JF Madya) mulai jam buka SIAP pada hari kerja, tanpa menunggu tugas dari atasan.
      */
-    public static function perluTugas(?Jabatan $jabatan): bool
+    public static function buka(?CarbonInterface $tanggal = null): CarbonInterface
     {
-        return in_array($jabatan?->jenjang, [Jenjang::Eselon4, Jenjang::JfMuda, Jenjang::Staf, Jenjang::Pendukung], true);
+        return Jam::batas('buka_siap', $tanggal);
     }
 
-    /** Tugas pertama dari atasan (pemicu SIAP) milik pengguna pada tanggal tertentu. */
-    public static function tugasPemicu(User $user, ?Jabatan $jabatan, ?CarbonInterface $tanggal = null): ?Tugas
+    /** Batas SIAP tepat waktu; SIAP sesudahnya tetap dicatat sebagai terlambat. */
+    public static function batas(?CarbonInterface $tanggal = null): CarbonInterface
     {
-        return Tugas::milik($user, $jabatan)->pemicuSiap()
-            ->where('tanggal', ($tanggal ?? today())->toDateString())
-            ->with('pemberiJabatan')->orderBy('created_at')->orderBy('id')->first();
-    }
-
-    /**
-     * Batas SIAP: jam batas SIAP, atau bila tugas pertama baru datang mendekati/lewat batas itu,
-     * N menit (Jam & Target → "Batas SIAP setelah tugas pertama") sejak tugas pertama diterima.
-     */
-    public static function batasUntuk(?CarbonInterface $tugasPertamaAt, ?CarbonInterface $tanggal = null): CarbonInterface
-    {
-        $batas = Jam::batas('batas_siap', $tanggal);
-        if (! $tugasPertamaAt || $tugasPertamaAt->toDateString() !== $batas->toDateString()) {
-            return $batas;
-        }
-        $relatif = $tugasPertamaAt->copy()->addMinutes(Pengaturan::int('menit.tanggap_siap'));
-
-        return $relatif->gt($batas) ? $relatif : $batas;
+        return Jam::batas('batas_siap', $tanggal);
     }
 
     public function user(): BelongsTo

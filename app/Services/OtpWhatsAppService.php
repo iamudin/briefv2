@@ -1,0 +1,212 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use App\Models\WhatsappPesan;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Throwable;
+
+/**
+ * Kode sekali pakai (OTP) yang dikirim ke WhatsApp terdaftar pegawai, untuk dua keperluan:
+ * "masuk" (login tanpa kata sandi) dan "sandi" (atur ulang kata sandi yang lupa).
+ *
+ * Kode 6 angka berlaku 5 menit, disimpan di sesi sebagai hash (bukan teks asli), maksimal 5 percobaan;
+ * pengiriman dibatasi per akun & keperluan (jeda 60 detik, 3 kali per 10 menit) dan per alamat IP
+ * (10 kali per 10 menit untuk semua keperluan). Log WhatsApp hanya menyimpan kode yang disamarkan.
+ */
+class OtpWhatsAppService
+{
+    public const MENIT_BERLAKU = 5;
+
+    public const MAKS_PERCOBAAN = 5;
+
+    public const JEDA_DETIK = 60;
+
+    /** keperluan => [judul pesan, kalimat keperluan] */
+    public const TUJUAN = [
+        'masuk' => ['Kode masuk BRIEF', 'Abaikan pesan ini bila Anda tidak sedang masuk ke BRIEF.'],
+        'sandi' => ['Kode atur ulang kata sandi BRIEF', 'Abaikan pesan ini bila Anda tidak meminta atur ulang kata sandi; kata sandi Anda tidak berubah.'],
+    ];
+
+    /** Cari pegawai aktif dari nomor WhatsApp, NIP, atau email. */
+    public function cari(string $masukan): ?User
+    {
+        $masukan = trim($masukan);
+        if ($masukan === '') {
+            return null;
+        }
+        if (str_contains($masukan, '@')) {
+            return User::where('email', mb_strtolower($masukan))->where('aktif', true)->first();
+        }
+        $angka = preg_replace('/\D/', '', $masukan);
+        if ($angka === '') {
+            return null;
+        }
+        if ($u = User::where('nip', $angka)->where('aktif', true)->first()) {
+            return $u;
+        }
+        $nomor = WhatsAppService::formatNomor($angka);
+
+        return $nomor ? User::where('aktif', true)->whereNotNull('no_wa')->get(['id', 'no_wa'])
+            ->first(fn ($u) => WhatsAppService::formatNomor($u->no_wa) === $nomor)?->fresh() : null;
+    }
+
+    /**
+     * Kirim kode ke WhatsApp pegawai dan simpan hash-nya di sesi.
+     *
+     * @return string|null pesan galat, atau null bila terkirim
+     */
+    public function kirim(Request $request, string $masukan, string $tujuan = 'masuk', bool $ingat = false): ?string
+    {
+        if (! WhatsAppService::aktif()) {
+            return 'Layanan kode WhatsApp sedang tidak tersedia.';
+        }
+        $kunciIp = 'login-wa-ip:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($kunciIp, 10)) {
+            return 'Terlalu banyak permintaan kode dari perangkat ini. Coba lagi '.$this->menitLagi($kunciIp).'.';
+        }
+        RateLimiter::hit($kunciIp, 600);
+
+        return $this->kirimKe($request, $this->cari($masukan), $tujuan, $ingat);
+    }
+
+    /**
+     * Kirim ulang kode ke akun yang sedang menunggu di sesi (tanpa mengetik nomor lagi).
+     *
+     * @return string|null pesan galat, atau null bila terkirim
+     */
+    public function ulang(Request $request, string $tujuan = 'masuk'): ?string
+    {
+        $d = $request->session()->get($this->sesi($tujuan));
+        if (! $d) {
+            return 'Minta kode terlebih dahulu.';
+        }
+        if (! WhatsAppService::aktif()) {
+            return 'Layanan kode WhatsApp sedang tidak tersedia.';
+        }
+
+        return $this->kirimKe($request, User::where('id', $d['user_id'])->where('aktif', true)->first(), $tujuan, (bool) $d['ingat']);
+    }
+
+    private function kirimKe(Request $request, ?User $user, string $tujuan, bool $ingat): ?string
+    {
+        $nomor = WhatsAppService::formatNomor($user?->no_wa);
+        if (! $user || ! $nomor) {
+            return 'Nomor WhatsApp atau NIP tidak ditemukan, atau akun belum memiliki nomor WhatsApp. Hubungi Admin Sekretariat.';
+        }
+
+        $kunciJeda = 'login-wa-jeda:'.$tujuan.':'.$user->id;
+        if (RateLimiter::tooManyAttempts($kunciJeda, 1)) {
+            return 'Kode baru saja dikirim. Tunggu '.RateLimiter::availableIn($kunciJeda).' detik sebelum meminta lagi.';
+        }
+        $kunciAkun = 'login-wa-akun:'.$tujuan.':'.$user->id;
+        if (RateLimiter::tooManyAttempts($kunciAkun, 3)) {
+            return 'Sudah 3 kali meminta kode. Coba lagi '.$this->menitLagi($kunciAkun).'.';
+        }
+
+        [$judul, $keperluan] = self::TUJUAN[$tujuan];
+        $kode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $teks = WhatsAppService::teks($judul,
+            "Kode Anda: *{$kode}*\nBerlaku ".self::MENIT_BERLAKU.' menit. Jangan berikan kode ini kepada siapa pun, termasuk petugas. '.$keperluan);
+        $log = ['user_id' => $user->id, 'tujuan' => $nomor, 'teks' => str_replace($kode, '******', $teks), 'jenis' => $tujuan === 'masuk' ? 'login_otp' : 'sandi_otp', 'percobaan' => 1];
+        try {
+            $res = app(WhatsAppService::class)->kirimTeks($nomor, $teks);
+        } catch (Throwable $e) {
+            WhatsappPesan::create($log + ['status' => 'gagal', 'galat' => str($e->getMessage())->limit(300)->toString()]);
+
+            return 'Kode gagal dikirim: gateway WhatsApp tidak dapat dihubungi.';
+        }
+        if (! $res->successful()) {
+            WhatsappPesan::create($log + ['status' => 'gagal', 'galat' => str(WhatsAppService::pesanGalat($res))->limit(300)->toString()]);
+
+            return 'Kode gagal dikirim ke WhatsApp Anda. Pastikan nomor terdaftar di WhatsApp.';
+        }
+        WhatsappPesan::create($log + ['status' => 'terkirim', 'terkirim_at' => now(), 'gateway_id' => $res->json('data.key.id')]);
+
+        RateLimiter::hit($kunciJeda, self::JEDA_DETIK);
+        RateLimiter::hit($kunciAkun, 600);
+        $request->session()->put($this->sesi($tujuan), [
+            'user_id' => $user->id,
+            'hash' => $this->hash($kode, $user->id, $tujuan),
+            'kedaluwarsa' => now()->addMinutes(self::MENIT_BERLAKU)->getTimestamp(),
+            'percobaan' => 0,
+            'ingat' => $ingat,
+            'nomor' => self::samarkan($nomor),
+        ]);
+
+        return null;
+    }
+
+    /** Data kode yang sedang menunggu di sesi (tanpa hash), atau null. */
+    public function menunggu(Request $request, string $tujuan = 'masuk'): ?array
+    {
+        $d = $request->session()->get($this->sesi($tujuan));
+
+        return $d ? ['nomor' => $d['nomor'], 'kedaluwarsa' => $d['kedaluwarsa'], 'sisa' => self::MAKS_PERCOBAAN - $d['percobaan']] : null;
+    }
+
+    /**
+     * Periksa kode. Kode benar langsung hangus (sekali pakai).
+     *
+     * @return array{0: ?User, 1: ?string, 2: bool} [pengguna bila benar, pesan galat, ingat saya]
+     */
+    public function periksa(Request $request, string $kode, string $tujuan = 'masuk'): array
+    {
+        $kunci = $this->sesi($tujuan);
+        $d = $request->session()->get($kunci);
+        if (! $d) {
+            return [null, 'Minta kode terlebih dahulu.', false];
+        }
+        if (now()->getTimestamp() > $d['kedaluwarsa']) {
+            $request->session()->forget($kunci);
+
+            return [null, 'Kode sudah kedaluwarsa. Minta kode baru.', false];
+        }
+        if (! hash_equals($d['hash'], $this->hash(preg_replace('/\D/', '', $kode), $d['user_id'], $tujuan))) {
+            $d['percobaan']++;
+            if ($d['percobaan'] >= self::MAKS_PERCOBAAN) {
+                $request->session()->forget($kunci);
+
+                return [null, 'Kode salah '.self::MAKS_PERCOBAAN.' kali. Minta kode baru.', false];
+            }
+            $request->session()->put($kunci, $d);
+
+            return [null, 'Kode salah. Sisa '.(self::MAKS_PERCOBAAN - $d['percobaan']).' percobaan.', false];
+        }
+
+        $request->session()->forget($kunci);
+        $user = User::where('id', $d['user_id'])->where('aktif', true)->first();
+
+        return $user ? [$user, null, (bool) $d['ingat']] : [null, 'Akun tidak aktif. Hubungi Admin Sekretariat.', false];
+    }
+
+    public function batal(Request $request, string $tujuan = 'masuk'): void
+    {
+        $request->session()->forget($this->sesi($tujuan));
+    }
+
+    /** 6281234567890 → 62812****7890 */
+    public static function samarkan(string $nomor): string
+    {
+        return strlen($nomor) > 8 ? substr($nomor, 0, 5).str_repeat('*', strlen($nomor) - 9).substr($nomor, -4) : $nomor;
+    }
+
+    private function sesi(string $tujuan): string
+    {
+        abort_unless(isset(self::TUJUAN[$tujuan]), 404);
+
+        return 'otp_wa.'.$tujuan;
+    }
+
+    private function hash(string $kode, int $userId, string $tujuan): string
+    {
+        return hash_hmac('sha256', $tujuan.'|'.$userId.'|'.$kode, (string) config('app.key'));
+    }
+
+    private function menitLagi(string $kunci): string
+    {
+        return 'dalam '.max(1, (int) ceil(RateLimiter::availableIn($kunci) / 60)).' menit';
+    }
+}

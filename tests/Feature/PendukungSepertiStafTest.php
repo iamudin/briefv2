@@ -54,7 +54,7 @@ test('menu dan beranda tim pendukung sama dengan staf, checklist sudah tidak ada
     $this->get('/admin/checklist')->assertRedirect('/admin/tupoksi');
 });
 
-test('satpam menerima tupoksi, SIAP setelah tugas atasan, melapor, diverifikasi, dan dinilai seperti staf', function () {
+test('satpam menerima tupoksi, SIAP sesuai jadwal, melapor, diverifikasi, dan dinilai seperti staf', function () {
     foreach ([$this->jSatpam, $this->jStaf] as $jab) {
         ButirTugasRutin::create(['pic_jabatan_id' => $jab->id, 'uraian' => 'Patroli keliling gedung', 'output' => 'Catatan', 'tenggat' => '11.00']);
     }
@@ -62,13 +62,12 @@ test('satpam menerima tupoksi, SIAP setelah tugas atasan, melapor, diverifikasi,
     expect($svc->terbitkanRutin(now()))->toBe(2);
     $rutin = Tugas::where('pic_user_id', $this->satpam->id)->sole();
 
-    // SIAP menunggu tugas pertama dari atasan, sama seperti staf
+    // SIAP muncul sesuai jadwal (08.00 sudah lewat jam buka 07.20), tanpa menunggu tugas, sama seperti staf
     ($this->masuk)($this->satpam);
-    Livewire::test('pages::brief.hari-ini')->assertSee('Patroli keliling gedung')->assertSeeHtml('data-siap-menunggu');
     foreach ([$this->satpam, $this->staf] as $u) {
         $svc->beriTugas(['judul' => 'Atur parkir tamu'], $this->jKasubbag, $this->kasubbag, $u);
     }
-    Livewire::test('pages::brief.hari-ini')->assertDontSeeHtml('data-siap-menunggu')->call('konfirmasiSiap', 1.47, 102.11, 10);
+    Livewire::test('pages::brief.hari-ini')->assertSee('Patroli keliling gedung')->assertDontSeeHtml('data-siap-menunggu')->call('konfirmasiSiap', 1.47, 102.11, 10);
     expect(Siap::where('user_id', $this->satpam->id)->exists())->toBeTrue();
 
     // Lapor -> diverifikasi atasan langsung

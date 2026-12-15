@@ -48,7 +48,11 @@ new #[Title('Kepatuhan Berjenjang')] class extends Component {
         return $jabs->map(function ($j) use ($arahan, $batas, $telatMinggu) {
             $a = $arahan[$j->id] ?? null;
             $late = ! $a ? now()->gt($batas) : $a->terlambat;
-            $status = $a ? 'Terkirim '.$a->dikirim_at->format('H.i').($a->terlambat ? ' · terlambat '.(int) $a->batas_at->diffInMinutes($a->dikirim_at).' menit' : ' · tepat waktu') : (now()->gt($batas) ? 'Belum mengirim' : 'Belum mengirim · batas '.$batas->format('H.i'));
+            $status = match (true) {
+                ! $a => now()->gt($batas) ? 'Belum mengirim' : 'Belum mengirim · batas '.$batas->format('H.i'),
+                $a->otomatis => 'Tidak memberi tugas · arahan atasan diteruskan otomatis '.$a->dikirim_at->format('H.i').($a->terlambat ? ' · tidak tepat waktu' : ' · tidak dinilai (bebas tugas / jabatan kosong)'),
+                default => 'Terkirim '.$a->dikirim_at->format('H.i').($a->terlambat ? ' · terlambat '.(int) $a->batas_at->diffInMinutes($a->dikirim_at).' menit' : ' · tepat waktu'),
+            };
             $n = $telatMinggu[$j->id] ?? 0;
             $note = [];
             if ($n) {

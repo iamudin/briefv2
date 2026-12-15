@@ -12,9 +12,6 @@ beforeEach(function () {
         'confirm' => true,
         'confirmPassword' => true,
     ]);
-    Features::passkeys([
-        'confirmPassword' => true,
-    ]);
 });
 
 test('security settings page can be rendered', function () {
@@ -26,8 +23,8 @@ test('security settings page can be rendered', function () {
 
     $response->assertOk();
 
-    $response->assertSee('Passkey');
-    $response->assertSee('Belum ada passkey');
+    // Passkey sudah dihapus (masuk memakai kata sandi atau kode WhatsApp)
+    $response->assertDontSee('Passkey');
     $response->assertSee('Autentikasi dua langkah');
     $response->assertSee('Aktifkan 2FA');
 });

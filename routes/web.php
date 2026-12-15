@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\BerkasController;
 use App\Http\Controllers\EArsipController;
+use App\Http\Controllers\LoginWhatsAppController;
+use App\Http\Controllers\LupaSandiWhatsAppController;
 use App\Models\AuditLog;
 use App\Models\Jabatan;
 use App\Support\Akses;
@@ -9,6 +11,22 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/beranda')->name('home');
+
+// Kode OTP WhatsApp: masuk tanpa kata sandi, dan lupa kata sandi (alternatif email)
+foreach (['masuk/whatsapp' => ['login.whatsapp', LoginWhatsAppController::class], 'lupa-sandi/whatsapp' => ['password.whatsapp', LupaSandiWhatsAppController::class]] as $prefix => [$nama, $controller]) {
+    Route::middleware('guest')->prefix($prefix)->name($nama)->controller($controller)->group(function () use ($nama) {
+        Route::get('/', 'create');
+        Route::post('/', 'kirim')->name('.kirim');
+        Route::get('kode', 'kode')->name('.kode');
+        Route::post('kode', 'periksa')->name('.periksa');
+        Route::post('ulang', 'ulang')->name('.ulang');
+        Route::post('batal', 'batal')->name('.batal');
+        if ($nama === 'password.whatsapp') {
+            Route::get('sandi', 'sandi')->name('.sandi');
+            Route::post('sandi', 'simpan')->name('.simpan');
+        }
+    });
+}
 
 Route::middleware(['auth'])->group(function () {
     // Beranda: arahkan ke layar utama sesuai jenjang jabatan

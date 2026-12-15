@@ -37,7 +37,7 @@ class WhatsAppService
      * Kunci => [label, jenis-jenis Notifikasi / WhatsappPesan]. Jenis yang tidak terdaftar masuk "lainnya".
      */
     public const KATEGORI = [
-        'pengingat' => ['Pengingat (bagi tugas, SIAP, laporan)', ['pengingat', 'pengingat_bagi', 'pengingat_siap']],
+        'pengingat' => ['Pengingat (beri tugas, SIAP, laporan)', ['pengingat', 'pengingat_bagi', 'pengingat_siap', 'pengingat_laporan']],
         'tugas' => ['Tugas, arahan & instruksi prioritas', ['tugas', 'arahan', 'prioritas']],
         'verifikasi' => ['Verifikasi laporan', ['verifikasi']],
         'pesan' => ['Pesan langsung (teguran, arahan, dialog, undangan)', ['pesan', 'teguran', 'dialog', 'undangan', 'tembusan']],

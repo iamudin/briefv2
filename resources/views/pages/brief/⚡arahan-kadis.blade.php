@@ -139,7 +139,7 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
 @endphp
 <div>
     <x-brief.hero :kicker="\App\Support\Jam::tanggal().' · '.now()->format('H.i')" title="Arahan Kepala Dinas"
-        :badge="$a ? ($a->terlambat ? 'Terkirim '.$a->dikirim_at->format('H.i').' · terlambat' : 'Terkirim '.$a->dikirim_at->format('H.i').' ✓') : 'Batas '.\App\Support\Jam::teks('batas_kadis')"
+        :badge="$a ? ($a->otomatis ? 'Otomatis '.$a->dikirim_at->format('H.i') : ($a->terlambat ? 'Terkirim '.$a->dikirim_at->format('H.i').' · terlambat' : 'Terkirim '.$a->dikirim_at->format('H.i').' ✓')) : 'Kirim sebelum '.\App\Support\Jam::teks('batas_kadis')"
         :tone="$a ? ($a->terlambat ? 'red' : 'green') : 'gold'" />
 
     <x-brief.page class="lg:grid lg:grid-cols-5 lg:items-start">
@@ -214,14 +214,14 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
             </section>
 
             <section class="rounded-2xl border border-gold-200 bg-gold-50 p-3.5 text-xs leading-relaxed text-gold-800">
-                <b>Tugas tupoksi berjalan berjenjang tanpa perlu dirinci Kadis:</b> Eselon III dan JF Madya ≤ {{ \App\Support\Jam::teks('batas_eselon3') }}, Eselon IV dan Ketua Tim ≤ {{ \App\Support\Jam::teks('batas_eselon4') }}, staf SIAP ≤ {{ \App\Support\Jam::teks('batas_siap') }}.
+                <b>Tugas tupoksi berjalan berjenjang tanpa perlu dirinci Kadis:</b> bila belum dikirim sampai pukul {{ \App\Support\Jam::teks('batas_kadis') }}, arahan umum otomatis terkirim atas nama Kepala Dinas. Eselon III dan JF Madya memberi tugas {{ \App\Support\Jam::teks('batas_kadis') }}–{{ \App\Support\Jam::teks('batas_eselon3') }}, Eselon IV dan Ketua Tim ≤ {{ \App\Support\Jam::teks('batas_eselon4') }}, semua pegawai SIAP {{ \App\Support\Jam::teks('buka_siap') }}–{{ \App\Support\Jam::teks('batas_siap') }}.
             </section>
 
             <div class="sticky bottom-16 z-10 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-4 py-3 lg:static lg:mx-0 lg:rounded-2xl lg:border">
                 @if ($a)
                     <div class="flex items-start gap-2 rounded-[10px] bg-green-100 px-3 py-2 text-xs font-semibold text-green-800">
                         <flux:icon name="check-circle" variant="mini" class="size-4 shrink-0" />
-                        Terkirim {{ $a->dikirim_at->format('H.i') }} ke {{ $penerima }} pegawai{{ $a->diperbarui_at ? ' · diperbarui '.$a->diperbarui_at->format('H.i') : '' }}. {{ $a->instruksi->count() }} instruksi prioritas wajib ditanggapi.
+                        {{ $a->otomatis ? 'Arahan umum otomatis terkirim' : 'Terkirim' }} {{ $a->dikirim_at->format('H.i') }} ke {{ $penerima }} pegawai{{ $a->diperbarui_at ? ' · diperbarui '.$a->diperbarui_at->format('H.i') : '' }}. {{ $a->instruksi->count() }} instruksi prioritas wajib ditanggapi.
                     </div>
                 @endif
                 <button type="submit" class="b-btn-navy h-[50px] w-full text-base" wire:loading.attr="disabled">{{ $a ? 'Perbarui Arahan' : 'Kirim Arahan' }}</button>
