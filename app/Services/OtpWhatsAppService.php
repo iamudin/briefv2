@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 /**
- * Kode sekali pakai (OTP) yang dikirim ke WhatsApp terdaftar pegawai, untuk dua keperluan:
- * "masuk" (login tanpa kata sandi) dan "sandi" (atur ulang kata sandi yang lupa).
+ * Kode sekali pakai (OTP) yang dikirim ke WhatsApp pegawai, untuk tiga keperluan:
+ * "masuk" (login tanpa kata sandi), "sandi" (atur ulang kata sandi yang lupa) — keduanya ke nomor terdaftar —
+ * dan "nomor" (verifikasi nomor baru saat pegawai mengganti nomor WhatsApp di profil — dikirim ke nomor baru).
  *
  * Kode 6 angka berlaku 5 menit, disimpan di sesi sebagai hash (bukan teks asli), maksimal 5 percobaan;
  * pengiriman dibatasi per akun & keperluan (jeda 60 detik, 3 kali per 10 menit) dan per alamat IP
@@ -28,7 +29,10 @@ class OtpWhatsAppService
     public const TUJUAN = [
         'masuk' => ['Kode masuk BRIEF', 'Abaikan pesan ini bila Anda tidak sedang masuk ke BRIEF.'],
         'sandi' => ['Kode atur ulang kata sandi BRIEF', 'Abaikan pesan ini bila Anda tidak meminta atur ulang kata sandi; kata sandi Anda tidak berubah.'],
+        'nomor' => ['Kode verifikasi nomor WhatsApp BRIEF', 'Masukkan kode ini di halaman Profil BRIEF untuk memakai nomor ini. Abaikan bila Anda tidak sedang mengganti nomor.'],
     ];
+
+    private const JENIS_LOG = ['masuk' => 'login_otp', 'sandi' => 'sandi_otp', 'nomor' => 'nomor_otp'];
 
     /** Cari pegawai aktif dari nomor WhatsApp, NIP, atau email. */
     public function cari(string $masukan): ?User
@@ -87,12 +91,31 @@ class OtpWhatsAppService
             return 'Layanan kode WhatsApp sedang tidak tersedia.';
         }
 
-        return $this->kirimKe($request, User::where('id', $d['user_id'])->where('aktif', true)->first(), $tujuan, (bool) $d['ingat']);
+        return $this->kirimKe($request, User::where('id', $d['user_id'])->where('aktif', true)->first(), $tujuan, (bool) $d['ingat'],
+            $tujuan === 'nomor' ? ($d['nomor_tujuan'] ?? null) : null);
     }
 
-    private function kirimKe(Request $request, ?User $user, string $tujuan, bool $ingat): ?string
+    /**
+     * Kirim kode verifikasi ke nomor BARU milik pegawai yang sedang masuk (keperluan "nomor").
+     *
+     * @return string|null pesan galat, atau null bila terkirim
+     */
+    public function kirimVerifikasiNomor(Request $request, User $user, string $nomorBaru): ?string
     {
-        $nomor = WhatsAppService::formatNomor($user?->no_wa);
+        if (! WhatsAppService::aktif()) {
+            return 'Layanan WhatsApp sedang tidak aktif, nomor belum bisa diverifikasi. Hubungi Admin Sekretariat.';
+        }
+        $nomor = WhatsAppService::formatNomor($nomorBaru);
+        if (! $nomor) {
+            return 'Format nomor WhatsApp tidak valid.';
+        }
+
+        return $this->kirimKe($request, $user, 'nomor', false, $nomor);
+    }
+
+    private function kirimKe(Request $request, ?User $user, string $tujuan, bool $ingat, ?string $nomorTujuan = null): ?string
+    {
+        $nomor = $nomorTujuan ?? WhatsAppService::formatNomor($user?->no_wa);
         if (! $user || ! $nomor) {
             return 'Nomor WhatsApp atau NIP tidak ditemukan, atau akun belum memiliki nomor WhatsApp. Hubungi Admin Sekretariat.';
         }
@@ -110,7 +133,7 @@ class OtpWhatsAppService
         $kode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $teks = WhatsAppService::teks($judul,
             "Kode Anda: *{$kode}*\nBerlaku ".self::MENIT_BERLAKU.' menit. Jangan berikan kode ini kepada siapa pun, termasuk petugas. '.$keperluan);
-        $log = ['user_id' => $user->id, 'tujuan' => $nomor, 'teks' => str_replace($kode, '******', $teks), 'jenis' => $tujuan === 'masuk' ? 'login_otp' : 'sandi_otp', 'percobaan' => 1];
+        $log = ['user_id' => $user->id, 'tujuan' => $nomor, 'teks' => str_replace($kode, '******', $teks), 'jenis' => self::JENIS_LOG[$tujuan], 'percobaan' => 1];
         try {
             $res = app(WhatsAppService::class)->kirimTeks($nomor, $teks);
         } catch (Throwable $e) {
@@ -134,6 +157,7 @@ class OtpWhatsAppService
             'percobaan' => 0,
             'ingat' => $ingat,
             'nomor' => self::samarkan($nomor),
+            'nomor_tujuan' => $nomor,
         ]);
 
         return null;
@@ -150,36 +174,36 @@ class OtpWhatsAppService
     /**
      * Periksa kode. Kode benar langsung hangus (sekali pakai).
      *
-     * @return array{0: ?User, 1: ?string, 2: bool} [pengguna bila benar, pesan galat, ingat saya]
+     * @return array{0: ?User, 1: ?string, 2: bool, 3: ?string} [pengguna bila benar, pesan galat, ingat saya, nomor yang menerima kode]
      */
     public function periksa(Request $request, string $kode, string $tujuan = 'masuk'): array
     {
         $kunci = $this->sesi($tujuan);
         $d = $request->session()->get($kunci);
         if (! $d) {
-            return [null, 'Minta kode terlebih dahulu.', false];
+            return [null, 'Minta kode terlebih dahulu.', false, null];
         }
         if (now()->getTimestamp() > $d['kedaluwarsa']) {
             $request->session()->forget($kunci);
 
-            return [null, 'Kode sudah kedaluwarsa. Minta kode baru.', false];
+            return [null, 'Kode sudah kedaluwarsa. Minta kode baru.', false, null];
         }
         if (! hash_equals($d['hash'], $this->hash(preg_replace('/\D/', '', $kode), $d['user_id'], $tujuan))) {
             $d['percobaan']++;
             if ($d['percobaan'] >= self::MAKS_PERCOBAAN) {
                 $request->session()->forget($kunci);
 
-                return [null, 'Kode salah '.self::MAKS_PERCOBAAN.' kali. Minta kode baru.', false];
+                return [null, 'Kode salah '.self::MAKS_PERCOBAAN.' kali. Minta kode baru.', false, null];
             }
             $request->session()->put($kunci, $d);
 
-            return [null, 'Kode salah. Sisa '.(self::MAKS_PERCOBAAN - $d['percobaan']).' percobaan.', false];
+            return [null, 'Kode salah. Sisa '.(self::MAKS_PERCOBAAN - $d['percobaan']).' percobaan.', false, null];
         }
 
         $request->session()->forget($kunci);
         $user = User::where('id', $d['user_id'])->where('aktif', true)->first();
 
-        return $user ? [$user, null, (bool) $d['ingat']] : [null, 'Akun tidak aktif. Hubungi Admin Sekretariat.', false];
+        return $user ? [$user, null, (bool) $d['ingat'], $d['nomor_tujuan'] ?? null] : [null, 'Akun tidak aktif. Hubungi Admin Sekretariat.', false, null];
     }
 
     public function batal(Request $request, string $tujuan = 'masuk'): void
