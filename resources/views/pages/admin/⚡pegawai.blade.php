@@ -89,6 +89,12 @@ new #[Title('Master Pegawai')] class extends Component {
     #[Computed]
     public function pegawai()
     {
+        return $this->queryFilter()->with('jabatan.unit')->orderByRaw('jabatan_id is null')->orderBy('name')->paginate(25);
+    }
+
+    /** Query pegawai sesuai filter yang sedang dipakai. */
+    protected function queryFilter()
+    {
         return User::query()
             ->when($this->status === 'aktif', fn ($q) => $q->where('aktif', true))
             ->when($this->status === 'nonaktif', fn ($q) => $q->where('aktif', false))
@@ -98,8 +104,68 @@ new #[Title('Master Pegawai')] class extends Component {
             ->when($this->jabatan !== '' && $this->jabatan !== 'tanpa', fn ($q) => $q->where('jabatan_id', (int) $this->jabatan))
             ->when($this->peran === 'earsip', fn ($q) => $q->where(fn ($w) => $w->where('akses_earsip', true)->orWhere('role', Role::OperatorSurat->value)))
             ->when(Role::tryFrom($this->peran), fn ($q, $r) => $q->where('role', $r->value))
-            ->when(in_array($this->kepegawaian, self::KEPEGAWAIAN, true), fn ($q) => $q->where('status_kepegawaian', $this->kepegawaian))
-            ->with('jabatan.unit')->orderByRaw('jabatan_id is null')->orderBy('name')->paginate(25);
+            ->when(in_array($this->kepegawaian, self::KEPEGAWAIAN, true), fn ($q) => $q->where('status_kepegawaian', $this->kepegawaian));
+    }
+
+    // ------------------------------------------------------------ reset kata sandi massal
+
+    public bool $sheetReset = false;
+    public string $cakupanReset = 'semua'; // semua (akun aktif) | filter (sesuai filter saat ini)
+    public string $sandiBaru = '';
+    public string $sandiBaru_confirmation = '';
+    public string $sandiSaya = '';
+
+    /**
+     * Akun yang kena reset: semua akun aktif, atau sesuai filter. Akun sendiri tidak ikut; Admin Sekretariat
+     * hanya dapat mereset akun berperan Pegawai / Operator Surat (sama seperti hak ubah pegawai).
+     */
+    protected function queryReset()
+    {
+        return ($this->cakupanReset === 'filter' ? $this->queryFilter() : User::where('aktif', true))
+            ->whereKeyNot(auth()->id())
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->whereIn('role', Role::untukAdmin()));
+    }
+
+    #[Computed]
+    public function jumlahReset(): int
+    {
+        return $this->queryReset()->count();
+    }
+
+    public function bukaReset(): void
+    {
+        $this->reset('cakupanReset', 'sandiBaru', 'sandiBaru_confirmation', 'sandiSaya');
+        $this->resetErrorBag();
+        $this->sheetReset = true;
+    }
+
+    public function resetSandiMassal(): void
+    {
+        abort_unless(auth()->user()->isAdmin(), 403);
+        $this->validate([
+            'cakupanReset' => ['required', Rule::in(['semua', 'filter'])],
+            'sandiBaru' => ['required', 'string', 'min:8', 'max:100', 'confirmed'],
+            'sandiSaya' => ['required', 'string', 'current_password'],
+        ], ['sandiSaya.current_password' => 'Kata sandi Anda salah.'], ['sandiBaru' => 'kata sandi standar', 'sandiSaya' => 'kata sandi Anda']);
+
+        $ids = $this->queryReset()->pluck('id');
+        if ($ids->isEmpty()) {
+            $this->addError('cakupanReset', 'Tidak ada akun yang dapat direset.');
+
+            return;
+        }
+        DB::transaction(function () use ($ids) {
+            $hash = Hash::make($this->sandiBaru);
+            foreach ($ids->chunk(500) as $chunk) {
+                // Token "ingat saya" & sesi yang sedang berjalan dicabut agar semua masuk ulang dengan kata sandi baru
+                User::whereKey($chunk)->update(['password' => $hash, 'remember_token' => null]);
+                DB::table(config('session.table', 'sessions'))->whereIn('user_id', $chunk)->delete();
+            }
+            AuditLog::catat('reset_sandi_massal', null, ['jumlah' => $ids->count(), 'cakupan' => $this->cakupanReset]);
+        });
+
+        $this->reset('sheetReset', 'sandiBaru', 'sandiBaru_confirmation', 'sandiSaya');
+        Flux::toast(variant: 'success', text: 'Kata sandi '.$ids->count().' akun diganti ke kata sandi standar. Sampaikan kepada pegawai dan minta mereka segera menggantinya.');
     }
 
     public function baru(): void
@@ -182,7 +248,12 @@ new #[Title('Master Pegawai')] class extends Component {
 @php $jabSel = collect($form['jabatan_id'] ?? null ? [$this->jabatans->firstWhere('id', $form['jabatan_id'])] : [])->filter()->first(); @endphp
 <div>
     <x-brief.hero kicker="Master data · Admin Sekretariat" title="Pegawai">
-        <x-slot:aksi><button wire:click="baru" class="b-btn-gold min-h-10 shrink-0">+ Tambah</button></x-slot:aksi>
+        <x-slot:aksi>
+            <div class="flex shrink-0 gap-2">
+                <button wire:click="bukaReset" class="b-btn min-h-10 border border-navy-500 px-3 text-white hover:bg-navy-700" data-test="buka-reset-sandi"><flux:icon name="key" class="size-4" /><span class="hidden sm:inline">Reset kata sandi</span></button>
+                <button wire:click="baru" class="b-btn-gold min-h-10">+ Tambah</button>
+            </div>
+        </x-slot:aksi>
     </x-brief.hero>
     <x-brief.page>
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -299,5 +370,27 @@ new #[Title('Master Pegawai')] class extends Component {
                 </div>
             @endif
         @endif
+    </x-brief.sheet>
+
+    <x-brief.sheet show="sheetReset" judul="Reset kata sandi massal">
+        <form wire:submit="resetSandiMassal" class="flex flex-col gap-3" data-test="form-reset-sandi">
+            <p class="text-[13px] text-muted">Semua akun yang dipilih diberi <b class="text-ink">kata sandi standar yang Anda ketik</b>. Mereka keluar dari semua perangkat dan masuk ulang dengan kata sandi itu.</p>
+            <fieldset class="flex flex-col gap-1.5">
+                <legend class="b-label">Akun yang direset</legend>
+                <label class="flex items-center gap-2 text-sm"><input type="radio" wire:model.live="cakupanReset" value="semua" class="size-4 accent-navy-700"> Semua akun aktif</label>
+                <label class="flex items-center gap-2 text-sm"><input type="radio" wire:model.live="cakupanReset" value="filter" class="size-4 accent-navy-700"> Hanya yang sesuai filter saat ini</label>
+                @error('cakupanReset')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
+            </fieldset>
+            <div class="rounded-xl bg-gold-50 px-3 py-2 text-[13px] text-gold-800" data-test="jumlah-reset">
+                <b>{{ $sheetReset ? $this->jumlahReset : 0 }} akun</b> akan direset. Akun Anda sendiri tidak ikut{{ auth()->user()->isSuperAdmin() ? '' : '; Admin Sekretariat hanya mereset akun berperan Pegawai / Operator Surat' }}.
+            </div>
+            <div><label class="b-label" for="sandiBaru">Kata sandi standar baru</label><input id="sandiBaru" wire:model="sandiBaru" type="password" class="b-input" autocomplete="new-password" placeholder="Minimal 8 karakter">@error('sandiBaru')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div><label class="b-label" for="sandiBaru_confirmation">Ulangi kata sandi standar</label><input id="sandiBaru_confirmation" wire:model="sandiBaru_confirmation" type="password" class="b-input" autocomplete="new-password"></div>
+            <div><label class="b-label" for="sandiSaya">Kata sandi Anda (konfirmasi)</label><input id="sandiSaya" wire:model="sandiSaya" type="password" class="b-input" autocomplete="current-password">@error('sandiSaya')<p class="text-xs text-red-700">{{ $message }}</p>@enderror</div>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" @click="open = false" class="b-btn-outline">Batal</button>
+                <button type="submit" class="b-btn-danger" wire:loading.attr="disabled" wire:confirm="Ganti kata sandi {{ $sheetReset ? $this->jumlahReset : 0 }} akun ke kata sandi standar? Mereka akan keluar dari semua perangkat.">Reset kata sandi</button>
+            </div>
+        </form>
     </x-brief.sheet>
 </div>
