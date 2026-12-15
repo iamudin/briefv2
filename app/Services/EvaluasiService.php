@@ -40,6 +40,15 @@ class EvaluasiService
         'inisiatif' => ['Tugas inisiatif', 'Tugas inisiatif ÷ seluruh tugas', 'Tupoksi Saya', 'tugas'],
     ];
 
+    /** Nilai BRIEF: nama dan moto tiap huruf. */
+    public const NILAI = [
+        'B' => ['Bersama', 'Satu kantor, satu tim'],
+        'R' => ['Responsif', 'Cepat tanggap, tak menunggu disuruh dua kali'],
+        'I' => ['Integratif', 'Kerja nyambung, data menyatu'],
+        'E' => ['Efektif', 'Yang dihitung hasil, bukan kesibukan'],
+        'F' => ['Fokus', 'Prioritas hari ini dikerjakan lebih dulu'],
+    ];
+
     /** Pegawai penerima arahan (semua pegawai aktif berjabatan kecuali Kadis). */
     public function penerima(?array $jabatanIds = null): Collection
     {
@@ -197,7 +206,7 @@ class EvaluasiService
         }
     }
 
-    protected function rekapQuery(CarbonInterface $dari, CarbonInterface $sampai, ?array $jabatanIds)
+    public function rekapQuery(CarbonInterface $dari, CarbonInterface $sampai, ?array $jabatanIds)
     {
         return RekapHarian::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])
             ->when($jabatanIds !== null, fn ($q) => $q->whereIn('jabatan_id', $jabatanIds));
@@ -295,13 +304,24 @@ class EvaluasiService
         $nDibawa = (clone $dibawa)->count();
         $macetSelesai = $nDibawa ? (int) round((clone $dibawa)->whereIn('status', ['tuntas', 'dilaporkan'])->count() * 100 / $nDibawa) : 100;
 
-        $nilai = [
-            'B' => ['Bersama', (int) round($p('merata') * 0.5 + $p('tuntas') * 0.5), 'Beban kerja merata 50% · Tugas tuntas (proksi lintas unit) 50%'],
-            'R' => ['Responsif', (int) round($p('siap') * 0.5 + $tanggapTepat * 0.3 + $p('arahan') * 0.2), 'SIAP 50% · Tanggap prioritas 30% · Arahan tepat waktu 20%'],
-            'I' => ['Integratif', (int) round($p('lapor') * 0.5 + $p('bukti') * 0.3 + $p('lokasi') * 0.2), 'Pegawai melapor 50% · Laporan berbukti 30% · Lokasi sesuai 20%'],
-            'E' => ['Efektif', (int) round($p('tuntas') * 0.7 + $macetSelesai * 0.3), 'Tugas tuntas tepat waktu 70% · Tugas macet terselesaikan 30%'],
-            'F' => ['Fokus', (int) round($instrTuntas * 0.6 + $p('arahan') * 0.4), 'Instruksi prioritas tuntas 60% · Arahan berjenjang tepat waktu 40%'],
+        $komp = [
+            'B' => [['Beban kerja merata', 50, $p('merata')], ['Tugas tuntas tepat waktu (proksi lintas unit)', 50, $p('tuntas')]],
+            'R' => [['Konfirmasi SIAP', 50, $p('siap')], ['Instruksi prioritas ditanggapi tepat waktu', 30, $tanggapTepat], ['Arahan berjenjang tepat waktu', 20, $p('arahan')]],
+            'I' => [['Pegawai melapor tugas', 50, $p('lapor')], ['Laporan disertai bukti', 30, $p('bukti')], ['Lokasi sesuai saat SIAP', 20, $p('lokasi')]],
+            'E' => [['Tugas tuntas tepat waktu', 70, $p('tuntas')], ['Tugas macet terselesaikan', 30, $macetSelesai]],
+            'F' => [['Instruksi prioritas tuntas', 60, $instrTuntas], ['Arahan berjenjang tepat waktu', 40, $p('arahan')]],
         ];
+
+        // [nama, skor, ringkasan komponen, [[komponen, bobot %, nilai %], ...]]
+        $nilai = [];
+        foreach ($komp as $h => $k) {
+            $nilai[$h] = [
+                self::NILAI[$h][0],
+                (int) round(collect($k)->sum(fn ($c) => $c[2] * $c[1] / 100)),
+                collect($k)->map(fn ($c) => $c[0].' '.$c[1].'%')->implode(' · '),
+                array_map(fn ($c) => ['nama' => $c[0], 'bobot' => $c[1], 'nilai' => (int) $c[2]], $k),
+            ];
+        }
 
         return $nilai;
     }

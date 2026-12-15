@@ -43,6 +43,7 @@ class Menu
                 ['Jam & Target', 'admin.pengaturan', 'adjustments-horizontal', 'master'],
                 ['Proses Terjadwal', 'admin.proses', 'cog-6-tooth', 'super'],
                 ['WhatsApp Gateway', 'admin.whatsapp', 'chat-bubble-left-right', 'super'],
+                ['Analisa AI', 'admin.ai', 'sparkles', 'super'],
                 ['Log Audit', 'admin.audit', 'shield-check', 'super'],
             ]],
             ['Lainnya', [

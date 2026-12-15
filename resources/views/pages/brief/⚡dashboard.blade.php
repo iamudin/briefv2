@@ -1,14 +1,17 @@
 <?php
 
+use App\Models\AnalisaBrief;
 use App\Models\Jabatan;
 use App\Models\RekapHarian;
 use App\Models\Siap;
 use App\Models\Tugas;
 use App\Models\Unit;
+use App\Services\AnalisaBriefService;
 use App\Services\EvaluasiService;
 use App\Support\Akses;
 use App\Support\Jam;
 use Carbon\CarbonInterface;
+use Flux\Flux;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -19,6 +22,9 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
     public string $tab = 'harian';
     public ?string $detail = null;
     public bool $sheet = false;
+    /** Huruf Nilai BRIEF yang sedang dibuka (B, R, I, E, F). */
+    #[Url(as: 'nilai', history: true)]
+    public ?string $huruf = null;
 
     public function mount(): void
     {
@@ -75,6 +81,69 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
     {
         $this->detail = $k;
         $this->sheet = true;
+    }
+
+    /** Nilai BRIEF minggu berjalan (Senin s.d. hari kerja terakhir). */
+    #[Computed]
+    public function nilaiMinggu(): array
+    {
+        return $this->svc()->nilaiBrief($this->hari->startOfWeek(), $this->hari, $this->lingkup);
+    }
+
+    /** Analisa AI minggu ini per huruf (lingkup pengguna). */
+    #[Computed]
+    public function analisaMinggu()
+    {
+        return AnalisaBrief::where('minggu', $this->hari->startOfWeek()->toDateString())
+            ->where('lingkup', AnalisaBrief::kunciLingkup($this->lingkup, Akses::jabatan()?->id))->get()->keyBy('huruf');
+    }
+
+    public function bukaNilai(string $h): void
+    {
+        $this->huruf = isset(EvaluasiService::NILAI[$h]) ? $h : null;
+        $this->sheet = false;
+        $this->js('window.scrollTo({ top: 0 })');
+    }
+
+    public function analisaAi(AnalisaBriefService $svc): void
+    {
+        if (! isset(EvaluasiService::NILAI[$this->huruf ?? ''])) {
+            return;
+        }
+        if (! AnalisaBriefService::aktif()) {
+            Flux::toast(variant: 'warning', text: 'Analisa AI belum diaktifkan. Hubungi Super Admin.');
+
+            return;
+        }
+        $svc->minta($this->huruf, $this->hari, $this->lingkup, Akses::jabatan(), auth()->user());
+        unset($this->analisaMinggu);
+    }
+
+    /** Dipanggil berkala selama analisa berjalan. */
+    public function pantauAnalisa(): void
+    {
+        unset($this->analisaMinggu);
+    }
+
+    /** Tandai hasil analisa sebagai agenda arahan Kepala Dinas pada hari kerja berikutnya (atau batalkan). */
+    public function jadikanAgenda(): void
+    {
+        $a = $this->analisaMinggu[$this->huruf ?? ''] ?? null;
+        if (! $a?->punyaHasil() || ! Akses::boleh('arahan-kadis') || $this->lingkup !== null) {
+            return;
+        }
+        if ($a->agenda_tanggal?->gte(today())) {
+            $a->update(['agenda_tanggal' => null]);
+            Flux::toast(text: 'Dihapus dari agenda arahan.');
+        } else {
+            $besok = today()->addDay();
+            while (! Jam::hariKerja($besok)) {
+                $besok = $besok->addDay();
+            }
+            $a->update(['agenda_tanggal' => $besok->toDateString()]);
+            Flux::toast(variant: 'success', text: 'Masuk agenda arahan '.$besok->locale('id')->translatedFormat('l, j F').'. Upaya ini muncul di halaman Arahan.');
+        }
+        unset($this->analisaMinggu);
     }
 
     protected function periode(): array
@@ -144,14 +213,133 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
 }; ?>
 
 @php
-    $ind = $this->indikatorHari;
-    $rek = $this->rekapHari;
+    $ind = $huruf ? [] : $this->indikatorHari;
+    $rek = $huruf ? collect() : $this->rekapHari;
     $met = collect($ind)->where('status', 'ok')->count();
     $tp = $rek->where('patuh', false);
     $warna = ['ok' => 'text-green-800', 'dekat' => 'text-gold-800', 'jauh' => 'text-red-700'];
     $statusTeks = ['ok' => 'Tercapai', 'dekat' => 'Sedikit di bawah', 'jauh' => 'Jauh di bawah'];
 @endphp
 <div>
+@if ($huruf)
+    @php
+        [$namaN, $skorN, , $kompN] = $this->nilaiMinggu[$huruf];
+        $an = $this->analisaMinggu[$huruf] ?? null;
+        $aiAktif = \App\Services\AnalisaBriefService::aktif();
+        $proses = (bool) $an?->sedangProses();
+        $ring = $skorN >= 80 ? '#3FAE78' : ($skorN >= 70 ? '#D19C2D' : '#E0574F');
+        $diAgenda = (bool) $an?->agenda_tanggal?->gte(today());
+        $kadaluarsa = $an?->punyaHasil() && $an->sampai && $an->sampai->lt($this->hari);
+        $lalu = $an?->data['nilai']['skor_minggu_lalu'] ?? null;
+        $pemimpin = $this->lingkup === null ? 'Kepala Dinas' : 'Anda';
+        $model = \App\Services\AnalisaBriefService::MODEL[collect(array_keys(\App\Services\AnalisaBriefService::MODEL))->first(fn ($k) => str_starts_with((string) $an?->model, $k)) ?? ''][0] ?? $an?->model;
+    @endphp
+    <x-brief.hero :kicker="'Nilai BRIEF · '.$this->hari->startOfWeek()->locale('id')->translatedFormat('j M').' – '.$this->hari->locale('id')->translatedFormat('j M Y')" :title="'Nilai '.$huruf.' · '.$namaN" :back="route('dashboard')">
+        <div class="flex items-center gap-4">
+            <div class="relative size-[84px] shrink-0 rounded-full" style="background: conic-gradient({{ $ring }} {{ $skorN * 3.6 }}deg, rgba(255,255,255,.16) 0)" role="img" aria-label="Skor {{ $namaN }} {{ $skorN }}">
+                <div class="absolute inset-3 flex items-center justify-center rounded-full bg-navy-900"><span class="text-xl font-extrabold">{{ $skorN }}</span></div>
+            </div>
+            <div class="flex min-w-0 flex-col gap-1">
+                <span class="text-sm text-navy-100">{{ \App\Services\EvaluasiService::NILAI[$huruf][1] }}</span>
+                @if ($lalu !== null)
+                    <span class="text-xs text-navy-200">Minggu lalu {{ $lalu }} · <b class="{{ $skorN >= $lalu ? 'text-green-100' : 'text-gold-500' }}">{{ $skorN >= $lalu ? '+' : '' }}{{ $skorN - $lalu }}</b></span>
+                @endif
+                <div class="flex gap-1.5 pt-1" role="group" aria-label="Pindah nilai">
+                    @foreach ($this->nilaiMinggu as $h => [$nm, $sk])
+                        <button type="button" wire:click="bukaNilai('{{ $h }}')" aria-label="{{ $nm }} {{ $sk }}" @class(['size-8 rounded-lg text-sm font-extrabold', 'bg-gold-500 text-navy-900' => $h === $huruf, 'bg-navy-700 text-gold-500 hover:bg-navy-500' => $h !== $huruf])>{{ $h }}</button>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    </x-brief.hero>
+
+    <x-brief.page class="lg:grid lg:grid-cols-5 lg:items-start">
+        <div class="flex flex-col gap-3 lg:col-span-2 lg:gap-5">
+            <section class="b-card flex flex-col gap-3" data-test="dari-mana-skor">
+                <h2 class="b-h2">Dari mana skor ini</h2>
+                @foreach ($kompN as $c)
+                    <div class="flex flex-col gap-1.5">
+                        <div class="flex justify-between gap-2 text-[13px]"><span class="font-semibold">{{ $c['nama'] }}</span><b class="whitespace-nowrap">{{ $c['nilai'] }}% · bobot {{ $c['bobot'] }}%</b></div>
+                        <x-brief.bar :pct="$c['nilai']" color="bg-navy-700" />
+                    </div>
+                @endforeach
+                <span class="text-xs leading-relaxed text-muted">Skor = jumlah (nilai komponen × bobot), Senin s.d. {{ $this->hari->locale('id')->translatedFormat('l') }}. Data dari laporan, SIAP, instruksi, dan geotag di BRIEF.</span>
+            </section>
+        </div>
+
+        <div class="flex flex-col gap-3 lg:col-span-3 lg:gap-5" @if ($proses) wire:poll.3s="pantauAnalisa" @endif data-test="analisa-ai">
+            <section class="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-3.5">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-50 text-gold-800">
+                    <flux:icon name="sparkles" @class(['size-5', 'animate-pulse' => $proses]) />
+                </span>
+                <div class="flex min-w-48 flex-1 flex-col">
+                    @if ($proses)
+                        <span class="text-sm font-bold">Claude sedang menganalisa data…</span>
+                        <span class="text-xs text-muted">Biasanya 20–90 detik. Halaman ini diperbarui otomatis.</span>
+                    @elseif ($an?->punyaHasil())
+                        <span class="text-sm font-bold">Analisa AI · {{ $model }}</span>
+                        <span class="text-xs text-muted">{{ $an->selesai_at?->locale('id')->diffForHumans() }} · data s.d. {{ $an->sampai?->locale('id')->translatedFormat('l, j M') }}@if ($an->peminta) · diminta {{ $an->peminta->name }}@endif</span>
+                    @elseif (! $aiAktif)
+                        <span class="text-sm font-bold">Analisa AI belum aktif</span>
+                        <span class="text-xs text-muted">Super Admin dapat mengaktifkannya di Master Data → Analisa AI.</span>
+                    @else
+                        <span class="text-sm font-bold">Belum dianalisa</span>
+                        <span class="text-xs text-muted">Claude membaca data olahan nilai ini (tanpa nama pegawai), lalu menyusun kesimpulan, penyebab, dan upaya.</span>
+                    @endif
+                </div>
+                @if ($aiAktif && ! $proses)
+                    <button type="button" wire:click="analisaAi" wire:loading.attr="disabled" wire:target="analisaAi" class="b-btn-primary min-h-10 w-full px-4 text-sm sm:w-auto">
+                        <span wire:loading.remove wire:target="analisaAi">{{ $an?->punyaHasil() ? 'Analisa ulang' : 'Analisa dengan AI' }}</span><span wire:loading wire:target="analisaAi">Menyiapkan data…</span>
+                    </button>
+                @endif
+            </section>
+
+            @if ($an?->status === 'gagal' && ! $proses)
+                <div class="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-[13px] text-red-700"><b>Analisa gagal.</b> {{ $an->galat }}</div>
+            @elseif ($kadaluarsa && ! $proses)
+                <div class="rounded-2xl border border-gold-200 bg-gold-50 p-3.5 text-[13px] text-gold-800">Data sudah bertambah sejak analisa terakhir. Tekan <b>Analisa ulang</b> untuk memperbarui.</div>
+            @endif
+
+            <section class="flex flex-col gap-1.5 rounded-2xl bg-navy-900 p-4 text-white">
+                <span class="b-kicker text-gold-500">Kesimpulan</span>
+                @if ($an?->punyaHasil())
+                    <p class="text-sm leading-relaxed">{{ $an->kesimpulan }}</p>
+                @elseif ($proses)
+                    <div class="flex flex-col gap-2 py-1"><div class="h-3 w-full animate-pulse rounded bg-navy-700"></div><div class="h-3 w-2/3 animate-pulse rounded bg-navy-700"></div></div>
+                @else
+                    <p class="text-sm text-navy-200">Belum ada. {{ $aiAktif ? 'Tekan Analisa dengan AI.' : 'Analisa AI belum diaktifkan.' }}</p>
+                @endif
+            </section>
+
+            <section class="b-card flex flex-col gap-2">
+                <h2 class="b-h2 text-red-700">Penyebab utama</h2>
+                @forelse ($an?->punyaHasil() ? $an->penyebab : [] as $t)
+                    <div class="flex items-start gap-2.5 text-[13px] leading-relaxed"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-red-700"></span><span>{{ $t }}</span></div>
+                @empty
+                    <span class="text-[13px] text-muted">{{ $proses ? 'Menunggu hasil analisa…' : 'Diisi oleh analisa AI.' }}</span>
+                @endforelse
+            </section>
+
+            <section class="b-card flex flex-col gap-2">
+                <h2 class="b-h2 text-green-800">Upaya yang perlu {{ $pemimpin }} lakukan</h2>
+                @forelse ($an?->punyaHasil() ? $an->upaya : [] as $i => $t)
+                    <div class="flex items-start gap-2.5 text-[13px] leading-relaxed"><span class="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-green-100 text-xs font-extrabold text-green-800">{{ $i + 1 }}</span><span>{{ $t }}</span></div>
+                @empty
+                    <span class="text-[13px] text-muted">{{ $proses ? 'Menunggu hasil analisa…' : 'Diisi oleh analisa AI.' }}</span>
+                @endforelse
+            </section>
+
+            <span class="text-[11px] leading-relaxed text-muted">Hasil analisa AI adalah bahan pertimbangan; periksa kembali dengan data sebelum dijadikan arahan.</span>
+
+            @if (\App\Support\Akses::boleh('arahan-kadis') && $this->lingkup === null)
+                <button type="button" wire:click="jadikanAgenda" @disabled(! $an?->punyaHasil()) @class(['b-btn min-h-12 text-white disabled:opacity-50', 'bg-green-800' => $diAgenda, 'bg-green-600 hover:bg-green-800' => ! $diAgenda])>
+                    {{ $diAgenda ? 'Masuk agenda arahan '.$an->agenda_tanggal->locale('id')->translatedFormat('l').' ✓' : 'Jadikan agenda arahan besok' }}
+                </button>
+            @endif
+            <a href="{{ route('dashboard') }}" wire:navigate class="b-btn-outline min-h-12">Kembali ke Dashboard</a>
+        </div>
+    </x-brief.page>
+@else
     <x-brief.hero :kicker="\App\Support\Jam::tanggal($this->hari).' · '.now()->format('H.i').($this->lingkup !== null ? ' · lingkup '.\App\Support\Akses::jabatan()->nama : '')" title="Dashboard Akuntabilitas">
         <span class="text-xs text-navy-200">Ketuk grafik atau angka untuk melihat sumber datanya</span>
         <x-brief.tabs :tabs="['harian' => 'Harian', 'mingguan' => 'Mingguan', 'bulanan' => 'Bulanan']" :active="$tab" />
@@ -276,19 +464,25 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
                     @endforeach
                 </button>
                 @php
-                    $nilai = app(\App\Services\EvaluasiService::class)->nilaiBrief(today()->startOfWeek(), today(), $this->lingkup);
+                    $nilai = $this->nilaiMinggu;
                     $rendah = collect($nilai)->sortBy(1)->take(2);
                 @endphp
-                <section class="b-card flex flex-col gap-3">
+                <section class="b-card flex flex-col gap-3" data-test="nilai-brief">
                     <div class="flex justify-between"><h2 class="b-h2">Nilai BRIEF minggu ini</h2><span class="text-xs text-muted">skor 0–100</span></div>
                     <div class="grid grid-cols-5 gap-2">
                         @foreach ($nilai as $h => [$nama, $skor, $komp])
-                            <div class="flex flex-col items-center gap-0.5 rounded-xl bg-navy-900 py-2.5 text-white" title="{{ $komp }}">
+                            @php $ai = $this->analisaMinggu[$h] ?? null; @endphp
+                            <button type="button" wire:click="bukaNilai('{{ $h }}')" aria-label="{{ $nama }} {{ $skor }}. Lihat asal skor, kesimpulan, dan upaya" title="{{ $komp }}"
+                                @class(['relative flex flex-col items-center gap-0.5 rounded-xl border-2 bg-navy-900 py-2.5 text-white transition hover:bg-navy-700',
+                                    'border-transparent' => $skor >= 80, 'border-gold-500' => $skor >= 70 && $skor < 80, 'border-red-700' => $skor < 70])>
+                                @if ($ai?->punyaHasil())<flux:icon name="sparkles" class="absolute top-1 right-1 size-3 text-gold-500" aria-label="Sudah dianalisa AI" />@endif
                                 <span class="text-lg font-extrabold text-gold-500">{{ $h }}</span><span class="text-base font-bold">{{ $skor }}</span><span class="text-[10px] text-navy-200">{{ $nama }}</span>
-                            </div>
+                            </button>
                         @endforeach
                     </div>
-                    <p class="text-xs leading-relaxed"><b>Kesimpulan:</b> {{ $rendah->map(fn ($v) => $v[0].' ('.$v[1].')')->implode(' dan ') }} paling rendah. Arahkan agenda pekan ini ke komponennya: {{ $rendah->map(fn ($v) => strtolower($v[2]))->implode('; ') }}.</p>
+                    <button type="button" wire:click="bukaNilai('{{ $rendah->keys()->first() }}')" class="rounded-xl border border-line p-2.5 text-left text-xs leading-relaxed hover:border-navy-300">
+                        <b>Kesimpulan:</b> {{ $rendah->map(fn ($v) => $v[0].' ('.$v[1].')')->implode(' dan ') }} paling rendah. Ketuk huruf mana pun untuk melihat asal skor, penyebab, dan upaya perbaikan.
+                    </button>
                 </section>
             </div>
         </div>
@@ -384,9 +578,10 @@ new #[Title('Dashboard Akuntabilitas')] class extends Component {
         </div>
     @endif
     </x-brief.page>
+@endif
 
     <x-brief.sheet show="sheet" :judul="$detail ? \App\Services\EvaluasiService::INDIKATOR[$detail][0] : ''">
-        @if ($detail)
+        @if ($detail && ! $huruf)
             @php $d = $tab === 'harian' ? $ind[$detail] : $this->periodeData['now'][$detail]; @endphp
             <div class="flex items-center gap-4">
                 <x-brief.donut :pct="$d['pct']" :status="$d['status']" size="88" />

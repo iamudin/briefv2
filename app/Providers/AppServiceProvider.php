@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Anthropic\Client;
+use App\Services\AnalisaBriefService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +17,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Klien Claude untuk Analisa Nilai BRIEF; API key dibaca dari pengaturan saat dipakai
+        $this->app->bind(Client::class, fn () => AnalisaBriefService::buatKlien());
     }
 
     /**

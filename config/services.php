@@ -40,6 +40,11 @@ return [
         'key' => env('WA_GATEWAY_KEY'),
     ],
 
+    // Analisa Nilai BRIEF dengan Claude: API key cadangan bila belum diisi di menu Analisa AI
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+    ],
+
     // Konversi PDF surat versi baru (≥1.5) agar dapat digabung ke lembar disposisi E-Arsip
     'ghostscript' => [
         'path' => env('GHOSTSCRIPT_PATH', 'gs'),

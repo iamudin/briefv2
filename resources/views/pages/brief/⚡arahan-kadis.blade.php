@@ -1,10 +1,12 @@
 <?php
 
+use App\Models\AnalisaBrief;
 use App\Models\Arahan;
 use App\Models\Jabatan;
 use App\Models\Pengaturan;
 use App\Models\User;
 use App\Services\ArahanService;
+use App\Services\EvaluasiService;
 use App\Support\Akses;
 use App\Support\Jam;
 use Flux\Flux;
@@ -41,6 +43,25 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
             ->with(['picJabatan.pegawai', 'picJabatan.plh', 'laporanTerakhir', 'anak.picUser', 'anak.picJabatan.pegawai', 'anak.laporanTerakhir',
                 'anak.anak.picUser', 'anak.anak.picJabatan.pegawai', 'anak.anak.laporanTerakhir', 'anak.anak.anak.picUser', 'anak.anak.anak.laporanTerakhir'])
             ->get()->keyBy('instruksi_id');
+    }
+
+    /** Hasil analisa AI Nilai BRIEF yang dijadikan agenda arahan hari ini (dari Dashboard Akuntabilitas). */
+    #[Computed]
+    public function agendaBrief()
+    {
+        return AnalisaBrief::where('agenda_tanggal', today()->toDateString())->where('lingkup', 'kantor')->whereNotNull('kesimpulan')
+            ->get()->sortBy(fn ($a) => strpos('BRIEF', $a->huruf))->values();
+    }
+
+    /** Sisipkan upaya teratas satu nilai BRIEF ke teks arahan umum (Kadis tetap dapat menyuntingnya). */
+    public function sisipkanAgenda(int $id): void
+    {
+        $a = $this->agendaBrief->firstWhere('id', $id);
+        if (! $a) {
+            return;
+        }
+        $teks = 'Fokus '.EvaluasiService::NILAI[$a->huruf][0].': '.collect($a->upaya)->take(2)->implode(' ');
+        $this->umum = trim($this->umum."\n".$teks);
     }
 
     #[Computed]
@@ -123,6 +144,23 @@ new #[Title('Arahan Kepala Dinas')] class extends Component {
 
     <x-brief.page class="lg:grid lg:grid-cols-5 lg:items-start">
         <form wire:submit="kirim" class="flex flex-col gap-3 lg:col-span-3 lg:gap-5">
+            @if ($this->agendaBrief->isNotEmpty())
+                <section class="flex flex-col gap-2.5 rounded-2xl border border-green-200 bg-green-50 p-4" data-test="agenda-brief">
+                    <div class="flex items-center gap-2"><flux:icon name="sparkles" class="size-4 text-green-800" /><h2 class="b-h2 text-green-800">Agenda dari Nilai BRIEF</h2></div>
+                    <span class="text-xs text-green-800">Anda tandai dari Dashboard Akuntabilitas. Sisipkan ke arahan umum lalu sesuaikan kalimatnya.</span>
+                    @foreach ($this->agendaBrief as $ag)
+                        <div class="flex flex-col gap-1.5 rounded-xl bg-white p-3" wire:key="agenda-{{ $ag->id }}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-sm font-bold">{{ $ag->huruf }} · {{ \App\Services\EvaluasiService::NILAI[$ag->huruf][0] }} <span class="font-semibold text-muted">({{ $ag->skor }})</span></span>
+                                <button type="button" wire:click="sisipkanAgenda({{ $ag->id }})" class="b-btn-outline min-h-8 px-3 text-xs">Sisipkan</button>
+                            </div>
+                            @foreach ($ag->upaya as $i => $u)
+                                <div class="flex gap-2 text-xs leading-relaxed"><b class="text-green-800">{{ $i + 1 }}.</b><span>{{ $u }}</span></div>
+                            @endforeach
+                        </div>
+                    @endforeach
+                </section>
+            @endif
             <section class="b-card flex flex-col gap-2">
                 <label class="b-h2" for="umum">Arahan umum</label>
                 <span class="b-sub">Arah dan semangat kerja hari ini untuk seluruh pegawai. Tidak perlu merinci tugas.</span>

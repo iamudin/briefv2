@@ -95,6 +95,7 @@ Route::middleware(['auth'])->group(function () {
         Route::livewire('audit', 'pages::admin.audit')->middleware('akses:super')->name('audit');
         Route::livewire('proses', 'pages::admin.proses')->middleware('akses:super')->name('proses');
         Route::livewire('whatsapp', 'pages::admin.whatsapp')->middleware('akses:super')->name('whatsapp');
+        Route::livewire('ai', 'pages::admin.ai')->middleware('akses:super')->name('ai');
     });
 });
 

@@ -16,20 +16,20 @@ test('setiap halaman BRIEF dapat dibuka sesuai peran', function () {
     $boleh = [
         'staf@brief.test' => ['/hari-ini', '/tupoksi', '/lapor', '/pesan', '/jadwal', '/bebas-tugas'],
         'satpam@brief.test' => ['/hari-ini', '/dashboard-saya', '/tupoksi', '/lapor', '/pesan', '/jadwal', '/bebas-tugas'],
-        'kadis@brief.test' => ['/bebas-tugas', '/tim/verifikasi', '/arahan/kadis', '/dashboard', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan'],
+        'kadis@brief.test' => ['/bebas-tugas', '/tim/verifikasi', '/arahan/kadis', '/dashboard', '/dashboard?nilai=E', '/dashboard?tab=mingguan', '/dashboard?tab=bulanan', '/kepatuhan', '/pegawai', '/peta', '/pembinaan'],
         'kabid.pelayanan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi', '/bebas-tugas', '/dashboard', '/pegawai', '/hari-ini'],
         'ketua.berusaha@brief.test' => ['/tim/dashboard', '/tim/dashboard?tab=mingguan', '/tim/dashboard?tab=bulanan', '/tim/bagi-tugas', '/tim/verifikasi', '/hari-ini', '/pegawai'],
         'kasubbag.umum@brief.test' => ['/tim/dashboard'],
         'madya.perizinan@brief.test' => ['/tim/bagi-tugas', '/tim/verifikasi'],
         'admin@brief.test' => ['/admin/pegawai', '/admin/tupoksi', '/admin/jabatan', '/admin/unit', '/admin/lokasi', '/admin/pengaturan', '/admin/impor', '/hari-ini'],
-        'superadmin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/audit', '/admin/proses', '/dashboard', '/kepatuhan', '/peta'],
+        'superadmin@brief.test' => ['/admin/pegawai', '/admin/jabatan', '/admin/audit', '/admin/proses', '/admin/ai', '/dashboard', '/kepatuhan', '/peta'],
     ];
     $tolak = [
         'staf@brief.test' => ['/dashboard', '/tim/dashboard', '/arahan/kadis', '/admin/pegawai', '/admin/impor', '/tim/bagi-tugas', '/kepatuhan'],
         'ketua.berusaha@brief.test' => ['/arahan/kadis', '/admin/pegawai', '/admin/tupoksi', '/kepatuhan', '/dashboard'],
         'kabid.pelayanan@brief.test' => ['/tim/dashboard', '/admin/tupoksi'],
         'kadis@brief.test' => ['/tim/dashboard', '/admin/tupoksi'],
-        'admin@brief.test' => ['/admin/audit', '/admin/proses'],
+        'admin@brief.test' => ['/admin/audit', '/admin/proses', '/admin/ai'],
     ];
 
     $gagal = [];
