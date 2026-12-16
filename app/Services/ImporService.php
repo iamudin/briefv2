@@ -247,6 +247,9 @@ class ImporService
             if ($induk !== '' && ! isset($unitFile[$induk]) && ! in_array($induk, $dbUnit, true)) {
                 $g[] = 'Unit induk "'.$r['unit_induk'].'" tidak ditemukan.';
             }
+            if ($induk !== '' && $induk === Str::lower($r['unit'] ?? '')) {
+                $g[] = 'Unit induk tidak boleh sama dengan unit itu sendiri.';
+            }
             if (filled($r['jenis_unit'] ?? null) && ! array_key_exists(Str::lower($r['jenis_unit']), Unit::JENIS)) {
                 $g[] = 'Jenis unit tidak dikenali.';
             }
@@ -439,7 +442,10 @@ class ImporService
                 $u = $cariUnit($r['unit']);
                 $upd = [];
                 if (filled($r['unit_induk'] ?? null)) {
-                    $upd['parent_id'] = $cariUnit($r['unit_induk'])->id;
+                    $indukId = $cariUnit($r['unit_induk'])->id;
+                    if (! $u->akanSiklus($indukId)) {
+                        $upd['parent_id'] = $indukId;
+                    }
                 }
                 if (filled($r['jenis_unit'] ?? null)) {
                     $upd['jenis'] = Str::lower($r['jenis_unit']);

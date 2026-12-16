@@ -38,21 +38,42 @@ class Unit extends Model
     public function bidang(): Unit
     {
         $u = $this;
-        while ($u->parent && ! in_array($u->jenis, ['bidang', 'sekretariat', 'pimpinan'])) {
+        $dilihat = [$u->id => true];
+        while ($u->parent && ! isset($dilihat[$u->parent_id]) && ! in_array($u->jenis, ['bidang', 'sekretariat', 'pimpinan'])) {
             $u = $u->parent;
+            $dilihat[$u->id] = true;
         }
 
         return $u;
     }
 
     /** @return array<int> id unit ini beserta seluruh turunannya */
-    public function descendantIds(): array
+    public function descendantIds(array &$dilihat = []): array
     {
+        if (isset($dilihat[$this->id])) {
+            return [];
+        }
+        $dilihat[$this->id] = true;
         $ids = [$this->id];
         foreach ($this->children as $c) {
-            $ids = array_merge($ids, $c->descendantIds());
+            $ids = array_merge($ids, $c->descendantIds($dilihat));
         }
 
         return $ids;
+    }
+
+    /** Apakah menjadikan $parentId sebagai induk unit ini akan membentuk siklus. */
+    public function akanSiklus(?int $parentId): bool
+    {
+        $dilihat = [];
+        while ($parentId) {
+            if ($parentId === $this->id || isset($dilihat[$parentId])) {
+                return true;
+            }
+            $dilihat[$parentId] = true;
+            $parentId = static::whereKey($parentId)->value('parent_id');
+        }
+
+        return false;
     }
 }

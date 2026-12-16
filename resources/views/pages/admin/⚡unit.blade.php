@@ -16,7 +16,20 @@ new #[Title('Master Unit Kerja')] class extends Component {
     #[Computed]
     public function units()
     {
-        return Unit::withCount('jabatans')->with('parent')->orderBy('urutan')->get();
+        $units = Unit::withCount('jabatans')->orderBy('urutan')->get();
+        $per = $units->keyBy('id');
+        foreach ($units as $u) {
+            $u->setRelation('parent', $per->get($u->parent_id));
+            $lvl = 0;
+            $dilihat = [$u->id => true];
+            for ($p = $per->get($u->parent_id); $p && ! isset($dilihat[$p->id]); $p = $per->get($p->parent_id)) {
+                $dilihat[$p->id] = true;
+                $lvl++;
+            }
+            $u->lvl = $lvl;
+        }
+
+        return $units;
     }
 
     public function baru(): void
@@ -43,6 +56,11 @@ new #[Title('Master Unit Kerja')] class extends Component {
         ], [], ['form.nama' => 'nama unit'])['form'];
         $d['parent_id'] = $d['parent_id'] ?: null;
         $u = $this->editId ? Unit::findOrFail($this->editId) : new Unit;
+        if ($u->exists && $u->akanSiklus($d['parent_id'] ? (int) $d['parent_id'] : null)) {
+            $this->addError('form.parent_id', 'Unit induk tidak boleh unit ini sendiri atau sub-unitnya.');
+
+            return;
+        }
         $u->fill($d)->save();
         AuditLog::catat($this->editId ? 'ubah_unit' : 'tambah_unit', $u);
         $this->sheet = false;
@@ -75,7 +93,7 @@ new #[Title('Master Unit Kerja')] class extends Component {
                 <thead><tr><th>Unit</th><th>Jenis</th><th>Induk</th><th class="text-right">Jabatan</th><th></th></tr></thead>
                 <tbody>
                     @foreach ($this->units as $u)
-                        @php $lvl = 0; $p = $u->parent; while ($p) { $lvl++; $p = $p->parent; } @endphp
+                        @php $lvl = $u->lvl; @endphp
                         <tr wire:key="u-{{ $u->id }}">
                             <td><span style="padding-left: {{ $lvl * 18 }}px" class="font-semibold">{{ $lvl ? '└ ' : '' }}{{ $u->nama }}</span> <span class="text-xs text-muted">{{ $u->singkatan }}</span></td>
                             <td class="text-xs">{{ \App\Models\Unit::JENIS[$u->jenis] ?? $u->jenis }}</td>
