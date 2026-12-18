@@ -54,7 +54,7 @@ new #[Title('Input Surat Masuk')] class extends Component {
             'pengirim' => 'required|string|max:200',
             'perihal' => 'required|string|max:1000',
             'sifat' => ['required', Rule::in(array_keys(SuratMasuk::SIFAT))],
-            'file' => [$this->surat ? 'nullable' : 'required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png'],
+            'file' => [$this->surat ? 'nullable' : 'required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp'],
         ], [], [
             'nomor_surat' => 'nomor surat', 'tanggal_surat' => 'tanggal surat', 'tanggal_terima' => 'tanggal terima',
             'pengirim' => 'surat dari', 'perihal' => 'perihal', 'sifat' => 'sifat', 'file' => 'file surat',
@@ -136,10 +136,10 @@ new #[Title('Input Surat Masuk')] class extends Component {
                 @error('perihal')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
             </div>
             <div class="flex flex-col gap-1 sm:col-span-2">
-                <span class="b-label">File surat (PDF/JPG/PNG, maks 10 MB){{ $surat ? ' — kosongkan bila tidak diganti' : '' }}</span>
+                <span class="b-label">File surat (PDF/JPG/PNG/WEBP, maks 10 MB){{ $surat ? ' — kosongkan bila tidak diganti' : '' }}</span>
                 <label class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-sm font-bold text-navy-900 hover:bg-navy-50">
                     <flux:icon name="paper-clip" class="size-5" /> {{ $file ? 'Ganti file' : 'Pilih file surat' }}
-                    <input type="file" wire:model="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden">
+                    <input type="file" wire:model="file" accept=".pdf,.jpg,.jpeg,.png,.webp" class="hidden">
                 </label>
                 <span wire:loading wire:target="file" class="text-xs font-semibold text-navy-900">Mengunggah…</span>
                 @if ($file && ! $errors->has('file'))<span class="text-xs font-semibold text-green-800">Siap: {{ $file->getClientOriginalName() }}</span>@endif

@@ -1,6 +1,7 @@
 
 import L from 'leaflet';
 import QRCode from 'qrcode';
+import './kompres-gambar';
 window.L = L;
 window.QRCode = QRCode; // QR pairing WhatsApp gateway (Admin → WhatsApp)
 

@@ -7,6 +7,7 @@ use App\Models\Pengaturan;
 use App\Models\SuratMasuk;
 use App\Models\User;
 use App\Models\WhatsappPesan;
+use App\Services\LembarDisposisiService;
 use App\Services\WhatsAppService;
 use App\Support\Akses;
 use App\Support\Menu;
@@ -178,6 +179,15 @@ test('alur E-Arsip: input operator, paraf, disposisi berjenjang, dan akses staf'
     Livewire::test('pages::brief.arsip-detail', ['surat' => $surat->fresh()])->call('batalDisposisi')->assertHasErrors('batal');
     $contoh = SuratMasuk::whereNotNull('disposisi_at')->where('id', '!=', $surat->id)->firstOrFail();
     $this->get("/e-arsip/{$contoh->id}/lembar-disposisi")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+
+    // Pindaian surat WebP (hasil kompresi di browser) tetap tergabung ke PDF lembar disposisi
+    $gd = imagecreatetruecolor(400, 560);
+    imagefill($gd, 0, 0, imagecolorallocate($gd, 255, 255, 255));
+    ob_start();
+    imagewebp($gd, null, 80);
+    Storage::disk('local')->put('surat/uji/pindaian.webp', ob_get_clean());
+    $contoh->update(['file_path' => 'surat/uji/pindaian.webp', 'file_nama' => 'pindaian.webp']);
+    expect(app(LembarDisposisiService::class)->buat($contoh->fresh()))->tergabung->toBeTrue()->peringatan->toBeNull();
 
     // --- 8. Halaman WhatsApp Gateway hanya untuk Super Admin
     $masuk('admin@brief.test');

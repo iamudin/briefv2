@@ -17,7 +17,10 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
-    ->beforeEach(fn () => Akses::reset()) // cache statis jabatan aktif jangan bocor antar tes
+    ->beforeEach(function () {
+        Akses::reset(); // cache statis jabatan aktif jangan bocor antar tes
+        set_time_limit(0); // AnalisaBriefService memasang batas 300 dtk; jangan berlaku untuk seluruh proses tes
+    })
     ->in('Feature');
 
 /*

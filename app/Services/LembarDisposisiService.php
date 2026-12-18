@@ -37,7 +37,11 @@ class LembarDisposisiService
             } elseif ($surat->isPdf()) {
                 $peringatan = $this->tambahPdfSurat($pdf, $sumber);
             } else {
-                $this->tambahGambar($pdf, $sumber);
+                try {
+                    $this->tambahGambar($pdf, $sumber);
+                } catch (Throwable) {
+                    $peringatan = 'File surat (gambar) tidak dapat digabung otomatis. Silakan unduh file surat secara terpisah.';
+                }
             }
 
             if ($peringatan) {
@@ -109,6 +113,7 @@ class LembarDisposisiService
 
     private function tambahGambar(Fpdi $pdf, string $file): void
     {
+        $file = $this->gambarUntukFpdf($file);
         [$w0, $h0] = getimagesize($file) ?: [210, 297];
         $lanskap = $w0 > $h0;
         $pdf->AddPage($lanskap ? 'L' : 'P', 'A4');
@@ -121,6 +126,23 @@ class LembarDisposisiService
         $h = $h0 * $skala;
 
         $pdf->Image($file, ($pageW - $w) / 2, ($pageH - $h) / 2, $w, $h);
+    }
+
+    /** FPDF hanya mengenal JPG/PNG/GIF: gambar WebP (hasil kompresi di browser) dikonversi ke JPG sementara. */
+    private function gambarUntukFpdf(string $file): string
+    {
+        if ((getimagesize($file)[2] ?? null) !== IMAGETYPE_WEBP) {
+            return $file;
+        }
+        $gd = function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file) : false;
+        if (! $gd) {
+            throw new \RuntimeException('Server tidak dapat membaca gambar WebP (GD tanpa dukungan WebP).');
+        }
+        $jpg = $this->fileSementara('', 'jpg');
+        imagejpeg($gd, $jpg, 90);
+        imagedestroy($gd);
+
+        return $jpg;
     }
 
     private function tambahPemberitahuan(Fpdi $pdf, string $pesan): void

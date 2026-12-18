@@ -3,6 +3,7 @@
 @import 'leaflet/dist/leaflet.css';
 
 @source '../views';
+@source '../js';
 @source '../../app';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../vendor/livewire/flux/stubs/**/*.blade.php';
