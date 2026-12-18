@@ -222,7 +222,7 @@ class WhatsAppService
                 ->filter(fn ($b) => $b !== null)->implode("\n");
         }
 
-        $kop = Arr::random(['*BRIEF — DPMPTSP Kab. '.$kab.'*', '*BRIEF · DPMPTSP Kabupaten '.$kab.'*', '*BRIEF* — DPMPTSP Kab. '.$kab]);
+        $kop = self::kop();
         $tautan = $url ? "\n".Arr::random(['Buka: ', 'Lihat di BRIEF: ', 'Tautan: ', 'Selengkapnya: ']).$url : null;
         $penutup = Arr::random([null, 'Terima kasih.', 'Terima kasih atas perhatiannya.', 'Salam kinerja.', 'Kerja benar, benar kerja.']);
 
@@ -230,11 +230,20 @@ class WhatsAppService
             ->filter(fn ($b) => $b !== null)->implode("\n");
     }
 
+    /** Kop pesan (variasi acak) agar pesan beruntun tidak identik. */
+    public static function kop(): string
+    {
+        $kab = config('brief.instansi.kabupaten');
+
+        return Arr::random(['*BRIEF — DPMPTSP Kab. '.$kab.'*', '*BRIEF · DPMPTSP Kabupaten '.$kab.'*', '*BRIEF* — DPMPTSP Kab. '.$kab]);
+    }
+
     /**
-     * Kalimat pembuka personal: nama, jabatan (Plh bila penerima sebagai Plh), hari & tanggal; pola dipilih acak.
-     * $jabatan = jabatan tujuan notifikasi (pejabat); bila kosong dipakai jabatan pegawai itu sendiri.
+     * Unsur sapaan personal: nama, jabatan (dengan "Plh." bila penerima sebagai Plh), hari, tanggal, jam, salam.
+     *
+     * @return array{nama: string, jabatan: ?string, hari: string, tanggal: string, jam: string, salam: string}
      */
-    public static function sapaan(User $u, ?Jabatan $jabatan = null): string
+    public static function identitas(User $u, ?Jabatan $jabatan = null): array
     {
         $jabatan ??= $u->jabatan;
         $namaJab = null;
@@ -243,15 +252,29 @@ class WhatsAppService
             $sebagaiPlh = $jabatan->plh_user_id === $u->id && $jabatan->plhAktif() && $jabatan->pemegang()?->id !== $u->id;
             $namaJab = ($sebagaiPlh ? 'Plh. ' : '').$jabatan->nama;
         }
-        $nama = $u->name;
-        $hari = now()->translatedFormat('l');
-        $tgl = now()->translatedFormat('j F Y');
-        $salam = match (true) {
-            now()->hour < 11 => 'pagi',
-            now()->hour < 15 => 'siang',
-            now()->hour < 18 => 'sore',
-            default => 'malam',
-        };
+
+        return [
+            'nama' => $u->name,
+            'jabatan' => $namaJab,
+            'hari' => now()->translatedFormat('l'),
+            'tanggal' => now()->translatedFormat('j F Y'),
+            'jam' => now()->format('H.i'),
+            'salam' => match (true) {
+                now()->hour < 11 => 'pagi',
+                now()->hour < 15 => 'siang',
+                now()->hour < 18 => 'sore',
+                default => 'malam',
+            },
+        ];
+    }
+
+    /**
+     * Kalimat pembuka personal: nama, jabatan (Plh bila penerima sebagai Plh), hari & tanggal; pola dipilih acak.
+     * $jabatan = jabatan tujuan notifikasi (pejabat); bila kosong dipakai jabatan pegawai itu sendiri.
+     */
+    public static function sapaan(User $u, ?Jabatan $jabatan = null): string
+    {
+        ['nama' => $nama, 'jabatan' => $namaJab, 'hari' => $hari, 'tanggal' => $tgl, 'salam' => $salam] = self::identitas($u, $jabatan);
 
         $pola = $namaJab ? [
             "Selamat {$salam}, {$nama} ({$namaJab}). Berikut informasi BRIEF untuk {$hari}, {$tgl}:",

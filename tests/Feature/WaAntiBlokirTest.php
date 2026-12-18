@@ -7,6 +7,7 @@ use App\Models\Notifikasi;
 use App\Models\Pengaturan;
 use App\Models\User;
 use App\Models\WhatsappPesan;
+use App\Services\OtpWhatsAppService;
 use App\Services\WhatsAppService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Http;
@@ -36,7 +37,7 @@ function pegawaiWa(): User
     return $u->fresh('jabatan');
 }
 
-test('notifikasi WhatsApp menyapa nama, jabatan, dan tanggal; OTP tetap baku', function () {
+test('notifikasi WhatsApp menyapa nama, jabatan, dan tanggal', function () {
     $u = pegawaiWa();
     Notifikasi::create(['user_id' => $u->id, 'jenis' => 'pengingat_siap', 'judul' => 'Segera tekan SIAP', 'isi' => 'Batas SIAP pukul 08.00.']);
 
@@ -50,7 +51,7 @@ test('notifikasi WhatsApp menyapa nama, jabatan, dan tanggal; OTP tetap baku', f
     Notifikasi::create(['jabatan_id' => $jab->id, 'jenis' => 'tugas', 'judul' => 'Tugas baru', 'isi' => 'Rekap berkas.']);
     expect(WhatsappPesan::where('user_id', $u->id)->where('jenis', 'tugas')->sole()->teks)->toContain('Plh. '.$jab->nama);
 
-    // Teks tanpa penerima (dipakai OTP / lupa sandi) tidak berubah
+    // Teks tanpa penerima (dipakai verifikasi nomor baru) tidak berubah
     expect(WhatsAppService::teks('Kode masuk', 'Kode: 123456'))->toStartWith('*BRIEF — DPMPTSP Kab.')->not->toContain('Yth.');
 });
 
@@ -140,4 +141,19 @@ test('super admin dapat menghentikan dan melanjutkan pengiriman serta mengatur j
         ->assertDontSee('Pengiriman WhatsApp dihentikan (rem darurat)');
 
     expect(WhatsAppService::jeda())->toBe([10, 25])->and(WhatsAppService::batasPengirimPerJam())->toBe(100);
+});
+
+test('kode masuk & lupa sandi personal dan bervariasi; verifikasi nomor baru tanpa identitas', function () {
+    $u = pegawaiWa();
+    foreach (['masuk' => 'Kode masuk BRIEF', 'sandi' => 'Kode atur ulang kata sandi BRIEF'] as $tujuan => $judul) {
+        $hasil = collect(range(1, 25))->map(fn () => OtpWhatsAppService::teksKode($u, $tujuan, '482913'));
+        foreach ($hasil as $teks) {
+            expect($teks)->toContain($u->name)->toContain($u->jabatan->nama)->toContain('Kamis')->toContain('17 Desember 2026')
+                ->toContain('07.45')->toContain('*'.$judul.'*')->toMatch('/\\*482913\\*/')->toContain('5 menit');
+        }
+        expect($hasil->unique()->count())->toBeGreaterThan(5);
+    }
+
+    $nomor = OtpWhatsAppService::teksKode($u, 'nomor', '482913');
+    expect($nomor)->toContain('*482913*')->not->toContain($u->name)->not->toContain($u->jabatan->nama);
 });

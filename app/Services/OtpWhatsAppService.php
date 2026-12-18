@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use App\Models\WhatsappPesan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
@@ -129,10 +130,8 @@ class OtpWhatsAppService
             return 'Sudah 3 kali meminta kode. Coba lagi '.$this->menitLagi($kunciAkun).'.';
         }
 
-        [$judul, $keperluan] = self::TUJUAN[$tujuan];
         $kode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        $teks = WhatsAppService::teks($judul,
-            "Kode Anda: *{$kode}*\nBerlaku ".self::MENIT_BERLAKU.' menit. Jangan berikan kode ini kepada siapa pun, termasuk petugas. '.$keperluan);
+        $teks = self::teksKode($user, $tujuan, $kode);
         $log = ['user_id' => $user->id, 'tujuan' => $nomor, 'teks' => str_replace($kode, '******', $teks), 'jenis' => self::JENIS_LOG[$tujuan], 'percobaan' => 1];
         try {
             $res = app(WhatsAppService::class)->kirimTeks($nomor, $teks);
@@ -164,6 +163,45 @@ class OtpWhatsAppService
     }
 
     /** Data kode yang sedang menunggu di sesi (tanpa hash), atau null. */
+    /**
+     * Isi pesan kode. Login & lupa sandi (ke nomor terdaftar milik pegawai): personal — nama, jabatan, hari,
+     * tanggal & jam permintaan — dengan kalimat bervariasi agar pesan beruntun tidak identik (anti-blokir).
+     * Verifikasi nomor baru: format standar tanpa identitas, karena nomor tujuan belum terbukti milik pegawai.
+     * Kode selalu ditulis *123456* (tebal).
+     */
+    public static function teksKode(User $user, string $tujuan, string $kode): string
+    {
+        [$judul, $keperluan] = self::TUJUAN[$tujuan];
+        $menit = self::MENIT_BERLAKU;
+        if ($tujuan === 'nomor') {
+            return WhatsAppService::teks($judul, "Kode Anda: *{$kode}*\nBerlaku {$menit} menit. Jangan berikan kode ini kepada siapa pun, termasuk petugas. {$keperluan}");
+        }
+
+        ['nama' => $nama, 'jabatan' => $jab, 'hari' => $hari, 'tanggal' => $tgl, 'jam' => $jam, 'salam' => $salam] = WhatsAppService::identitas($user);
+        $siapa = $jab ? "{$nama} ({$jab})" : $nama;
+        $waktu = "{$hari}, {$tgl} pukul {$jam}";
+        $hal = $tujuan === 'masuk' ? 'masuk ke BRIEF' : 'atur ulang kata sandi BRIEF';
+
+        $sapaan = Arr::random([
+            "Selamat {$salam}, {$siapa}. Ada permintaan {$hal} atas akun Anda pada {$waktu}.",
+            "Yth. {$siapa}, berikut kode untuk {$hal} yang diminta {$waktu}.",
+            "Halo {$siapa}. Anda meminta kode {$hal} pada {$waktu}.",
+            "{$hari}, {$tgl} · {$jam}\nKepada {$siapa}, berikut kode {$hal} Anda.",
+        ]);
+        $baris = Arr::random(["Kode Anda: *{$kode}*", "Kode: *{$kode}*", "Gunakan kode *{$kode}*", "Masukkan kode *{$kode}*"]);
+        $berlaku = Arr::random(["Berlaku {$menit} menit.", "Kode hanya berlaku {$menit} menit.", "Masa berlaku {$menit} menit sejak pesan ini dikirim."]);
+        $rahasia = Arr::random([
+            'Jangan berikan kode ini kepada siapa pun, termasuk petugas.',
+            'Rahasiakan kode ini; petugas BRIEF tidak pernah memintanya.',
+            'Kode ini rahasia — jangan dibagikan kepada siapa pun, termasuk petugas.',
+        ]);
+        $abaikan = $tujuan === 'masuk'
+            ? Arr::random([$keperluan, 'Bila bukan Anda yang meminta, abaikan pesan ini; akun Anda tetap aman.', 'Tidak merasa meminta? Abaikan saja pesan ini.'])
+            : Arr::random([$keperluan, 'Bila bukan Anda yang meminta, abaikan pesan ini; kata sandi tidak akan berubah.', 'Tidak merasa meminta? Abaikan saja; kata sandi Anda tetap sama.']);
+
+        return collect([WhatsAppService::kop(), '', $sapaan, '', '*'.$judul.'*', $baris, "{$berlaku} {$rahasia}", $abaikan])->implode("\n");
+    }
+
     public function menunggu(Request $request, string $tujuan = 'masuk'): ?array
     {
         $d = $request->session()->get($this->sesi($tujuan));
