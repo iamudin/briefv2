@@ -13,7 +13,7 @@ class WhatsappPesan extends Model
 
     protected function casts(): array
     {
-        return ['terkirim_at' => 'datetime'];
+        return ['terkirim_at' => 'datetime', 'jadwal_at' => 'datetime'];
     }
 
     public function user(): BelongsTo
@@ -28,12 +28,12 @@ class WhatsappPesan extends Model
 
     public function statusLabel(): string
     {
-        return ['terkirim' => 'WA terkirim', 'gagal' => 'WA gagal', 'dilewati' => 'WA tidak dikirim'][$this->status] ?? 'WA antre';
+        return ['terkirim' => 'WA terkirim', 'gagal' => 'WA gagal', 'dilewati' => 'WA tidak dikirim', 'ditahan' => 'WA ditahan'][$this->status] ?? 'WA antre';
     }
 
     /** Nada chip x-brief.status. */
     public function statusTone(): string
     {
-        return ['terkirim' => 'green', 'gagal' => 'red', 'dilewati' => 'gray'][$this->status] ?? 'gold';
+        return ['terkirim' => 'green', 'gagal' => 'red', 'dilewati' => 'gray', 'ditahan' => 'red'][$this->status] ?? 'gold';
     }
 }

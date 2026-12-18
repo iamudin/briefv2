@@ -12,7 +12,10 @@ use App\Models\WhatsappPesan;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -31,6 +34,28 @@ class WhatsAppService
 {
     /** Batas pesan WhatsApp per penerima per jam (mencegah spam / nomor diblokir WhatsApp). */
     public const BATAS_PER_JAM = 20;
+
+    /**
+     * Pengaman anti-blokir untuk NOMOR PENGIRIM (gateway tidak resmi diperlakukan WhatsApp seperti HP biasa).
+     * Pesan dikirim satu per satu berjeda acak, dibatasi per jam, dan dihentikan otomatis (rem darurat)
+     * bila gateway gagal beruntun. Nilai dapat diubah Super Admin di menu WhatsApp Gateway.
+     */
+    public const JEDA_MIN = 8;          // detik
+
+    public const JEDA_MAKS = 20;        // detik
+
+    public const BATAS_PENGIRIM_PER_JAM = 120;
+
+    public const REM_GAGAL_BERUNTUN = 5;
+
+    /** Pesan yang tertunda lebih lama dari ini tidak dikirim lagi (mis. pengingat SIAP pagi yang tertahan). */
+    public const KEDALUWARSA_JAM = 3;
+
+    /** Pesan sama ke orang yang sama dalam rentang ini dilewati (menit). */
+    public const MENIT_DUPLIKAT = 10;
+
+    /** Jenis yang dikirim tanpa antre jeda (pesan uji admin). OTP & lupa sandi dikirim langsung, tidak lewat antrean. */
+    public const JENIS_PRIORITAS = ['uji'];
 
     /**
      * Kategori notifikasi yang diteruskan ke WhatsApp (dapat dimatikan per kategori di menu WhatsApp Gateway).
@@ -77,9 +102,10 @@ class WhatsAppService
         if (! self::aktif() || ! self::jenisAktif($n->jenis ?? 'info')) {
             return;
         }
-        $penerima = $n->user_id ? User::whereKey($n->user_id)->get() : self::penerimaJabatan($n->jabatan_id ? Jabatan::find($n->jabatan_id) : null);
+        $jab = $n->jabatan_id ? Jabatan::find($n->jabatan_id) : null;
+        $penerima = $n->user_id ? User::whereKey($n->user_id)->get() : self::penerimaJabatan($jab);
         foreach ($penerima->filter(fn ($u) => filled($u->no_wa) && $u->aktif) as $u) {
-            $this->antrekanKeUser($u, self::teks($n->judul, (string) $n->isi, $n->url), $n->jenis ?? 'info', $n);
+            $this->kirimPersonal($u, $jab, $n->judul, (string) $n->isi, $n->url, $n->jenis ?? 'info', $n);
         }
     }
 
@@ -98,14 +124,15 @@ class WhatsAppService
         ])->filter()->implode("\n");
         $judul = (PesanLangsung::JENIS[$p->jenis] ?? ucfirst($p->jenis)).' dari '.$dari;
 
-        $kirim = function ($penerima, string $j) use ($isi, $p) {
+        $kirim = function ($penerima, ?Jabatan $jab, string $j) use ($isi, $p) {
             foreach ($penerima->filter(fn ($u) => filled($u->no_wa) && $u->aktif) as $u) {
-                $this->antrekanKeUser($u, self::teks($j, $isi, route('pesan')), $p->jenis, $p);
+                $this->kirimPersonal($u, $jab, $j, $isi, route('pesan'), $p->jenis, $p);
             }
         };
-        $kirim($p->penerima_user_id ? collect([$p->penerimaUser])->filter() : self::penerimaJabatan($p->penerimaJabatan), $judul);
+        $kirim($p->penerima_user_id ? collect([$p->penerimaUser])->filter() : self::penerimaJabatan($p->penerimaJabatan), $p->penerima_user_id ? null : $p->penerimaJabatan, $judul);
         if ($p->tembusan_jabatan_id) {
-            $kirim(self::penerimaJabatan(Jabatan::find($p->tembusan_jabatan_id)), 'Tembusan · '.$judul.' kepada '.$p->penerimaNama());
+            $tembusan = Jabatan::find($p->tembusan_jabatan_id);
+            $kirim(self::penerimaJabatan($tembusan), $tembusan, 'Tembusan · '.$judul.' kepada '.$p->penerimaNama());
         }
     }
 
@@ -182,11 +209,81 @@ class WhatsAppService
         return collect([$jab->pemegang(), $jab->plhAktif() ? $jab->plh : null])->filter()->unique('id')->values();
     }
 
-    /** Format pesan seragam: kop, judul tebal, isi, tautan. */
-    public static function teks(string $judul, string $isi, ?string $url = null): string
+    /**
+     * Format pesan: kop, judul tebal, isi, tautan. Bila penerima diberikan (semua notifikasi selain OTP/lupa sandi),
+     * pesan dipersonalisasi — sapaan nama + jabatan + hari/tanggal — dengan susunan kalimat yang berganti-ganti,
+     * agar pesan massal tidak identik (pesan identik ke banyak nomor adalah ciri utama spam bagi WhatsApp).
+     */
+    public static function teks(string $judul, string $isi, ?string $url = null, ?User $penerima = null, ?Jabatan $jabatan = null): string
     {
-        return collect(['*BRIEF — DPMPTSP Kab. '.config('brief.instansi.kabupaten').'*', '', '*'.$judul.'*', $isi, $url ? "\nBuka: ".$url : null])
+        $kab = config('brief.instansi.kabupaten');
+        if (! $penerima) {
+            return collect(['*BRIEF — DPMPTSP Kab. '.$kab.'*', '', '*'.$judul.'*', $isi, $url ? "\nBuka: ".$url : null])
+                ->filter(fn ($b) => $b !== null)->implode("\n");
+        }
+
+        $kop = Arr::random(['*BRIEF — DPMPTSP Kab. '.$kab.'*', '*BRIEF · DPMPTSP Kabupaten '.$kab.'*', '*BRIEF* — DPMPTSP Kab. '.$kab]);
+        $tautan = $url ? "\n".Arr::random(['Buka: ', 'Lihat di BRIEF: ', 'Tautan: ', 'Selengkapnya: ']).$url : null;
+        $penutup = Arr::random([null, 'Terima kasih.', 'Terima kasih atas perhatiannya.', 'Salam kinerja.', 'Kerja benar, benar kerja.']);
+
+        return collect([$kop, '', self::sapaan($penerima, $jabatan), '', '*'.$judul.'*', $isi, $tautan, $penutup ? "\n".$penutup : null])
             ->filter(fn ($b) => $b !== null)->implode("\n");
+    }
+
+    /**
+     * Kalimat pembuka personal: nama, jabatan (Plh bila penerima sebagai Plh), hari & tanggal; pola dipilih acak.
+     * $jabatan = jabatan tujuan notifikasi (pejabat); bila kosong dipakai jabatan pegawai itu sendiri.
+     */
+    public static function sapaan(User $u, ?Jabatan $jabatan = null): string
+    {
+        $jabatan ??= $u->jabatan;
+        $namaJab = null;
+        if ($jabatan) {
+            $jabatan->loadMissing('pegawai');
+            $sebagaiPlh = $jabatan->plh_user_id === $u->id && $jabatan->plhAktif() && $jabatan->pemegang()?->id !== $u->id;
+            $namaJab = ($sebagaiPlh ? 'Plh. ' : '').$jabatan->nama;
+        }
+        $nama = $u->name;
+        $hari = now()->translatedFormat('l');
+        $tgl = now()->translatedFormat('j F Y');
+        $salam = match (true) {
+            now()->hour < 11 => 'pagi',
+            now()->hour < 15 => 'siang',
+            now()->hour < 18 => 'sore',
+            default => 'malam',
+        };
+
+        $pola = $namaJab ? [
+            "Selamat {$salam}, {$nama} ({$namaJab}). Berikut informasi BRIEF untuk {$hari}, {$tgl}:",
+            "Yth. {$nama}, {$namaJab}. Kami sampaikan pemberitahuan BRIEF hari {$hari}, {$tgl}.",
+            "Halo {$nama}, selaku {$namaJab}, ada pemberitahuan BRIEF untuk Anda pada {$hari}, {$tgl}.",
+            "{$hari}, {$tgl}\nKepada {$nama} ({$namaJab}), berikut kabar terbaru dari BRIEF:",
+            "Selamat {$salam} {$nama}. Untuk {$namaJab}, berikut informasi BRIEF per {$hari}, {$tgl}:",
+        ] : [
+            "Selamat {$salam}, {$nama}. Berikut informasi BRIEF untuk {$hari}, {$tgl}:",
+            "Yth. {$nama}, kami sampaikan pemberitahuan BRIEF hari {$hari}, {$tgl}.",
+            "Halo {$nama}, ada pemberitahuan BRIEF untuk Anda pada {$hari}, {$tgl}.",
+        ];
+
+        return Arr::random($pola);
+    }
+
+    /**
+     * Kirim notifikasi personal ke satu pengguna. Notifikasi yang sama (judul + isi) ke orang yang sama dalam
+     * MENIT_DUPLIKAT menit dilewati, agar satu kejadian tidak menghasilkan beberapa WA ke orang yang sama.
+     */
+    public function kirimPersonal(User $u, ?Jabatan $jab, string $judul, string $isi, ?string $url, string $jenis, ?Model $subject = null): WhatsappPesan
+    {
+        $teks = self::teks($judul, $isi, $url, $u, $jab);
+        if (! Cache::add('wa.dup.'.$u->id.'.'.md5($judul.'|'.$isi), 1, now()->addMinutes(self::MENIT_DUPLIKAT))) {
+            return WhatsappPesan::create([
+                'user_id' => $u->id, 'tujuan' => self::formatNomor($u->no_wa) ?? '-', 'teks' => $teks, 'jenis' => $jenis,
+                'status' => 'dilewati', 'galat' => 'Duplikat: pesan yang sama sudah dikirim ke '.$u->name.' dalam '.self::MENIT_DUPLIKAT.' menit terakhir.',
+                'subject_type' => $subject?->getMorphClass(), 'subject_id' => $subject?->getKey(),
+            ]);
+        }
+
+        return $this->antrekanKeUser($u, $teks, $jenis, $subject);
     }
 
     /** Kirim ke pejabat (via jabatan) atau staf (via user). */
@@ -197,7 +294,7 @@ class WhatsAppService
         }
         $penerima = $user ? collect([$user]) : self::penerimaJabatan($jab);
         foreach ($penerima as $u) {
-            $this->antrekanKeUser($u, self::teks($judul, $isi, $url), $jenis, $subject);
+            $this->kirimPersonal($u, $user ? null : $jab, $judul, $isi, $url, $jenis, $subject);
         }
     }
 
@@ -232,19 +329,138 @@ class WhatsAppService
 
     public function antrekan(string $tujuan, string $teks, string $jenis = 'info', ?int $userId = null, ?Model $subject = null): WhatsappPesan
     {
+        $rem = self::rem();
         $pesan = WhatsappPesan::create([
             'user_id' => $userId, 'tujuan' => $tujuan, 'teks' => $teks, 'jenis' => $jenis,
             'subject_type' => $subject?->getMorphClass(), 'subject_id' => $subject?->getKey(),
+            'status' => $rem ? 'ditahan' : 'antre', 'galat' => $rem ? 'Ditahan: rem darurat aktif — '.$rem['alasan'] : null,
         ]);
 
+        if (! $rem) {
+            $this->jadwalkan($pesan);
+        }
+
+        return $pesan->refresh();
+    }
+
+    /** Masukkan pesan ke antrean pada slot kirim berikutnya (berjeda acak dari pesan sebelumnya). */
+    public function jadwalkan(WhatsappPesan $pesan): void
+    {
+        $jadwal = in_array($pesan->jenis, self::JENIS_PRIORITAS, true) ? now() : self::slotBerikut();
+        $pesan->update(['jadwal_at' => $jadwal]);
+
         try {
-            KirimWhatsApp::dispatch($pesan->id);
+            $job = KirimWhatsApp::dispatch($pesan->id);
+            if ($jadwal->isFuture()) {
+                $job->delay($jadwal);
+            }
+            unset($job); // PendingDispatch mengirim job saat dihancurkan
         } catch (Throwable $e) {
             // Gateway gagal saat antrean sinkron: jangan gagalkan aksi pengguna, cukup catat.
             $pesan->update(['status' => 'gagal', 'galat' => str($e->getMessage())->limit(300)->toString()]);
         }
+    }
 
-        return $pesan->refresh();
+    /** @return array{0: int, 1: int} jeda minimum & maksimum antarpesan (detik) */
+    public static function jeda(): array
+    {
+        $min = max(0, (int) (Pengaturan::get('wa.jeda_min') ?? self::JEDA_MIN));
+        $maks = max($min, (int) (Pengaturan::get('wa.jeda_maks') ?? self::JEDA_MAKS));
+
+        return [$min, $maks];
+    }
+
+    public static function batasPengirimPerJam(): int
+    {
+        return max(1, (int) (Pengaturan::get('wa.batas_jam') ?? self::BATAS_PENGIRIM_PER_JAM));
+    }
+
+    /**
+     * Slot kirim berikutnya: max(sekarang, slot terakhir) lalu slot terakhir dimajukan jeda acak.
+     * Contoh 90 pengingat SIAP dengan jeda 8–20 dtk → tersebar ±20 menit, bukan sekaligus.
+     */
+    public static function slotBerikut(): Carbon
+    {
+        $ambil = function () {
+            [$min, $maks] = self::jeda();
+            $slot = max(now()->timestamp, (int) Cache::get('wa.slot_berikut', 0));
+            Cache::put('wa.slot_berikut', $slot + random_int($min, $maks), now()->addHours(6));
+
+            return Carbon::createFromTimestamp($slot, config('app.timezone'));
+        };
+
+        return rescue(fn () => Cache::lock('wa.slot', 10)->block(5, $ambil), fn () => $ambil(), false);
+    }
+
+    /** Perkiraan pesan antre terakhir selesai dikirim. */
+    public static function perkiraanSelesai(): ?Carbon
+    {
+        $t = WhatsappPesan::where('status', 'antre')->max('jadwal_at');
+
+        return $t ? Carbon::parse($t) : null;
+    }
+
+    /** Rem darurat aktif? @return array{sejak: string, alasan: string}|null */
+    public static function rem(): ?array
+    {
+        $r = Pengaturan::get('wa.rem');
+
+        return $r ? json_decode($r, true) : null;
+    }
+
+    /**
+     * Pasang rem darurat: semua pengiriman antre ditahan dan Super Admin diberi tahu di aplikasi (tidak via WA).
+     * Dipasang otomatis saat gateway gagal REM_GAGAL_BERUNTUN kali beruntun, atau manual oleh admin.
+     */
+    public static function pasangRem(string $alasan): void
+    {
+        if (self::rem()) {
+            return;
+        }
+        Pengaturan::set('wa.rem', json_encode(['sejak' => now()->toDateTimeString(), 'alasan' => $alasan]));
+        WhatsappPesan::where('status', 'antre')->update(['status' => 'ditahan', 'galat' => 'Ditahan: rem darurat aktif — '.$alasan]);
+        Cache::forget('wa.slot_berikut');
+        Cache::forget('wa.gagal_beruntun');
+
+        Notifikasi::tanpaWa(fn () => User::where('role', 'super_admin')->where('aktif', true)->get()
+            ->each(fn (User $u) => Notifikasi::create(['user_id' => $u->id, 'jenis' => 'sistem', 'judul' => 'Pengiriman WhatsApp dihentikan',
+                'isi' => $alasan.' Periksa nomor & gateway, lalu buka WhatsApp Gateway untuk melanjutkan.', 'url' => route('admin.whatsapp')])));
+    }
+
+    /**
+     * Lepas rem: pesan "ditahan" yang belum kedaluwarsa diantrekan ulang berjeda; yang sudah lewat dilewati.
+     *
+     * @return array{0: int, 1: int} [diantrekan ulang, kedaluwarsa]
+     */
+    public function lepasRem(): array
+    {
+        Pengaturan::set('wa.rem', null);
+        Cache::forget('wa.gagal_beruntun');
+        $batas = now()->subHours(self::KEDALUWARSA_JAM);
+        $kedaluwarsa = WhatsappPesan::where('status', 'ditahan')->where('created_at', '<', $batas)
+            ->update(['status' => 'dilewati', 'galat' => 'Kedaluwarsa: tertahan lebih dari '.self::KEDALUWARSA_JAM.' jam.']);
+        $ulang = 0;
+        WhatsappPesan::where('status', 'ditahan')->orderBy('id')->each(function (WhatsappPesan $p) use (&$ulang) {
+            $p->update(['status' => 'antre', 'galat' => null]);
+            $this->jadwalkan($p);
+            $ulang++;
+        });
+
+        return [$ulang, $kedaluwarsa];
+    }
+
+    /** Catat hasil kirim untuk rem otomatis: sukses mereset hitungan, gagal beruntun memasang rem. */
+    public static function catatHasil(bool $sukses, ?string $galat = null): void
+    {
+        if ($sukses) {
+            Cache::forget('wa.gagal_beruntun');
+
+            return;
+        }
+        Cache::add('wa.gagal_beruntun', 0, now()->addMinutes(30));
+        if (Cache::increment('wa.gagal_beruntun') >= self::REM_GAGAL_BERUNTUN) {
+            self::pasangRem('Gateway gagal mengirim '.self::REM_GAGAL_BERUNTUN.' kali berturut-turut (terakhir: '.str($galat)->limit(120).'). Kemungkinan perangkat terputus atau nomor dibatasi WhatsApp.');
+        }
     }
 
     public function kirimTeks(string $tujuan, string $teks): Response

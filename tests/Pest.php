@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Akses;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,6 +17,7 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
+    ->beforeEach(fn () => Akses::reset()) // cache statis jabatan aktif jangan bocor antar tes
     ->in('Feature');
 
 /*

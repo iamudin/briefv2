@@ -212,15 +212,7 @@ new #[Title('Verifikasi Laporan')] class extends Component {
                         @if ($l->tugas->tepat_waktu === false) · <span class="text-red-700">lewat tenggat {{ $l->tugas->tenggat }}</span>@endif</span>
                     <p class="rounded-lg bg-surface px-3 py-2 text-[13px]">{{ $l->hasil }}</p>
                     @php $buktis = $l->asal_laporan_id ? $l->akar()->buktis : $l->buktis; @endphp
-                    @if ($buktis->isNotEmpty())
-                        <div class="flex flex-wrap gap-2">
-                            @foreach ($buktis as $b)
-                                <a href="{{ $b->url() }}" target="_blank" class="block overflow-hidden rounded-lg border border-line">
-                                    @if ($b->isGambar())<img src="{{ $b->url() }}" class="size-16 object-cover" alt="Bukti">@else<span class="flex size-16 items-center justify-center p-1 text-center text-[10px]">{{ \Illuminate\Support\Str::limit($b->nama, 20) }}</span>@endif
-                                </a>
-                            @endforeach
-                        </div>
-                    @endif
+                    <x-brief.bukti :buktis="$buktis" />
                     @if ($l->verifikasi === 'menunggu')
                         @if ($l->tugas->inisiatifLewat())<span class="text-[11px] text-muted">Tugas inisiatif {{ $l->tugas->tanggal->translatedFormat('j M') }} hanya berlaku pada hari itu: bila dikembalikan, tidak dapat dilaporkan ulang.</span>@endif
                         <input wire:model="catatan.{{ $l->id }}" class="b-input" placeholder="Catatan (wajib bila dikembalikan)">

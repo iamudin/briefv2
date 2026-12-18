@@ -340,6 +340,7 @@ test('instruksi Kadis menjadi tugas Eselon III, diteruskan berjenjang, laporanny
 });
 
 test('pelapor tetap melihat bukti dan dapat merevisi laporan sebelum diverifikasi', function () {
+    Storage::fake('local');
     Storage::fake('public');
     $t = app(TugasService::class)->beriTugas(['judul' => 'Foto loket layanan'], $this->jKetua, $this->ketua, $this->staf1);
 
@@ -374,8 +375,8 @@ test('pelapor tetap melihat bukti dan dapat merevisi laporan sebelum diverifikas
         ->and($l->jumlah_bukti)->toBe(2)->and($l->jumlah_revisi)->toBe(1)->and($l->direvisi_at)->not->toBeNull()
         ->and($l->buktis->pluck('id'))->toContain($b1->id)->not->toContain($b2->id)
         ->and($t->fresh()->selesai_at)->not->toBeNull();
-    Storage::disk('public')->assertMissing($b2->path);
-    Storage::disk('public')->assertExists($b1->path);
+    Storage::disk('local')->assertMissing($b2->path);
+    Storage::disk('local')->assertExists($b1->path);
 
     // Batas jumlah bukti tetap berlaku saat revisi
     $c->call('mulaiRevisi')->set('bukti', array_map(fn ($i) => UploadedFile::fake()->image("x$i.jpg"), range(1, 4)))
@@ -501,4 +502,40 @@ test('pengingat belum memberi tugas dan SIAP dikirim 15 menit sebelum batas ke a
     $this->travelTo($senin->setTime(8, 0));
     $proses->jalankan('pengingat_eselon4');
     expect($notif('pengingat_bagi')->where('jabatan_id', $this->jKetua->id)->exists())->toBeFalse();
+});
+
+test('bukti laporan disimpan privat dan hanya dibuka lewat rute berhak akses', function () {
+    Storage::fake('local');
+    Storage::fake('public');
+    $t = app(TugasService::class)->beriTugas(['judul' => 'Foto spanduk layanan'], $this->jKetua, $this->ketua, $this->staf1);
+    masukSebagai($this->staf1);
+    Livewire::test('pages::brief.lapor', ['tugas' => $t])
+        ->set('hasil', 'Spanduk terpasang.')->set('statusHasil', 'tuntas')
+        ->set('bukti', [UploadedFile::fake()->image('spanduk.jpg'), UploadedFile::fake()->create('berita acara.pdf', 20, 'application/pdf')])
+        ->call('kirim')->assertHasNoErrors();
+    [$gambar, $dok] = Laporan::where('tugas_id', $t->id)->firstOrFail()->buktis->all();
+
+    // Tidak ada di disk publik; URL bukan /storage/...
+    Storage::disk('local')->assertExists($gambar->path);
+    Storage::disk('public')->assertMissing($gambar->path);
+    expect($gambar->url())->toBe('/laporan/bukti/'.$gambar->id)->not->toContain('/storage/');
+
+    // Pelapor: pratinjau inline & unduh
+    $this->get($gambar->url())->assertOk()->assertHeader('Content-Disposition', 'inline; filename=spanduk.jpg');
+    expect($this->get($dok->urlUnduh())->assertOk()->headers->get('Content-Disposition'))->toStartWith('attachment;');
+    Livewire::test('pages::brief.lapor', ['tugas' => $t->fresh()])->assertSeeHtml('href="'.$dok->urlUnduh().'"');
+
+    // Atasan pemberi tugas / verifikator boleh; staf lain tidak; tamu diarahkan login
+    masukSebagai($this->ketua);
+    $this->get($dok->url())->assertOk();
+    masukSebagai($this->staf2);
+    $this->get($gambar->url())->assertForbidden();
+    auth()->logout();
+    $this->get($gambar->url())->assertRedirect();
+
+    // Berkas lama yang masih di disk publik (belum dipindah) tetap terbaca lewat rute yang sama
+    Storage::disk('public')->put('bukti/lama.jpg', 'isi-lama');
+    $lama = $gambar->laporan->buktis()->create(['path' => 'bukti/lama.jpg', 'nama' => 'lama.jpg', 'mime' => 'image/jpeg', 'ukuran' => 8]);
+    masukSebagai($this->staf1);
+    expect($this->get($lama->url())->assertOk()->streamedContent())->toBe('isi-lama');
 });

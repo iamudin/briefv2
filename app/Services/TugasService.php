@@ -8,6 +8,7 @@ use App\Models\ButirTugasRutin;
 use App\Models\InstruksiPrioritas;
 use App\Models\Jabatan;
 use App\Models\Laporan;
+use App\Models\LaporanBukti;
 use App\Models\Notifikasi;
 use App\Models\Tugas;
 use App\Models\User;
@@ -15,7 +16,6 @@ use App\Support\Jam;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class TugasService
 {
@@ -210,11 +210,11 @@ class TugasService
 
     public const MAKS_BUKTI = 5;
 
-    /** Simpan berkas bukti laporan (disk publik, sama seperti bukti lain) dan perbarui jumlahnya. */
+    /** Simpan berkas bukti laporan (disk privat, dibuka lewat rute berhak akses) dan perbarui jumlahnya. */
     public function simpanBukti(Laporan $laporan, array $files): void
     {
         foreach ($files as $file) {
-            $path = $file->store('bukti/'.now()->format('Y/m'), 'public');
+            $path = $file->store('bukti/'.now()->format('Y/m'), LaporanBukti::DISK);
             $laporan->buktis()->create(['path' => $path, 'nama' => mb_substr($file->getClientOriginalName(), 0, 250), 'mime' => $file->getMimeType(), 'ukuran' => $file->getSize()]);
         }
         $laporan->update(['jumlah_bukti' => $laporan->buktis()->count()]);
@@ -258,7 +258,7 @@ class TugasService
             return $l->fresh(['buktis']);
         });
         // Berkas lama dihapus setelah transaksi berhasil
-        Storage::disk('public')->delete($hapusPath);
+        LaporanBukti::hapusBerkas($hapusPath);
 
         return $hasil;
     }

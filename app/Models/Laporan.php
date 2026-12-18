@@ -99,6 +99,28 @@ class Laporan extends Model
         return $t->pic_user_id !== null ? (int) $this->user_id === $user->id : ($jabatan && (int) $this->jabatan_id === $jabatan->id && (int) $t->pic_jabatan_id === $jabatan->id);
     }
 
+    /**
+     * Boleh melihat laporan (dan berkas buktinya)? Pelapor, verifikator, jabatan dalam rantai
+     * penerusan laporan ini ke atas, serta siapa pun yang boleh melihat tugasnya (pemberi tugas,
+     * pejabat dalam lingkupnya, Kepala Dinas, admin).
+     */
+    public function bolehDilihat(User $user, ?Jabatan $jabatan): bool
+    {
+        // Jabatan hanya berlaku untuk pejabat (data melekat pada jabatan); jabatan staf dipakai bersama banyak orang
+        $jabatan = $jabatan?->isPejabat() ? $jabatan : null;
+        $rantai = collect([$this]);
+        for ($i = 0; $rantai->isNotEmpty() && $i < 6; $i++) {
+            foreach ($rantai as $l) {
+                if ((int) $l->user_id === $user->id || ($jabatan && in_array($jabatan->id, [(int) $l->jabatan_id, (int) $l->tujuan_jabatan_id], true))) {
+                    return true;
+                }
+            }
+            $rantai = self::whereIn('asal_laporan_id', $rantai->pluck('id'))->get(['id', 'user_id', 'jabatan_id', 'tujuan_jabatan_id']);
+        }
+
+        return $this->tugas?->bolehDilihat($user, $jabatan) ?? false;
+    }
+
     public function buktis(): HasMany
     {
         return $this->hasMany(LaporanBukti::class);

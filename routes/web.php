@@ -71,6 +71,7 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('bebas-tugas', 'pages::brief.bebas-tugas')->middleware('akses:bebas-tugas')->name('bebas-tugas');
     Route::get('bebas-tugas/{bebasTugas}/bukti', [BerkasController::class, 'buktiBebasTugas'])->name('bebas-tugas.bukti');
     Route::get('tugas/{tugas}/lampiran', [BerkasController::class, 'lampiranTugas'])->name('tugas.lampiran');
+    Route::get('laporan/bukti/{bukti}', [BerkasController::class, 'buktiLaporan'])->name('laporan.bukti');
 
     // Arahan berjenjang
     Route::livewire('arahan/kadis', 'pages::brief.arahan-kadis')->middleware('akses:arahan-kadis')->name('arahan.kadis');

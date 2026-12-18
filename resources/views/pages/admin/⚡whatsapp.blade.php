@@ -1,6 +1,5 @@
 <?php
 
-use App\Jobs\KirimWhatsApp;
 use App\Models\AuditLog;
 use App\Models\Pengaturan;
 use App\Models\User;
@@ -31,6 +30,11 @@ new #[Title('WhatsApp Gateway')] class extends Component {
 
     public string $nomorUji = '';
 
+    /** Pengaman anti-blokir nomor pengirim. */
+    public int $jedaMin = WhatsAppService::JEDA_MIN;
+    public int $jedaMaks = WhatsAppService::JEDA_MAKS;
+    public int $batasJam = WhatsAppService::BATAS_PENGIRIM_PER_JAM;
+
     public function mount(): void
     {
         $this->aktif = Pengaturan::get('wa.aktif') === '1';
@@ -38,6 +42,38 @@ new #[Title('WhatsApp Gateway')] class extends Component {
         $this->host = (string) Pengaturan::get('wa.host');
         $this->sesi = (string) (Pengaturan::get('wa.session') ?: 'brief');
         $this->kategoriAktif = array_values(array_diff(array_keys(WhatsAppService::KATEGORI), WhatsAppService::kategoriMati()));
+        [$this->jedaMin, $this->jedaMaks] = WhatsAppService::jeda();
+        $this->batasJam = WhatsAppService::batasPengirimPerJam();
+    }
+
+    public function simpanPengaman(): void
+    {
+        $this->validate([
+            'jedaMin' => ['required', 'integer', 'min:3', 'max:300'],
+            'jedaMaks' => ['required', 'integer', 'gte:jedaMin', 'max:600'],
+            'batasJam' => ['required', 'integer', 'min:10', 'max:600'],
+        ], [], ['jedaMin' => 'jeda minimum', 'jedaMaks' => 'jeda maksimum', 'batasJam' => 'batas per jam']);
+
+        Pengaturan::set('wa.jeda_min', (string) $this->jedaMin);
+        Pengaturan::set('wa.jeda_maks', (string) $this->jedaMaks);
+        Pengaturan::set('wa.batas_jam', (string) $this->batasJam);
+        AuditLog::catat('ubah_whatsapp_pengaman', null, ['jeda' => [$this->jedaMin, $this->jedaMaks], 'batas_jam' => $this->batasJam]);
+        Flux::toast(variant: 'success', text: 'Pengaman pengiriman disimpan.');
+    }
+
+    /** Hentikan semua pengiriman WA sementara (mis. nomor terindikasi dibatasi WhatsApp). */
+    public function hentikanPengiriman(): void
+    {
+        WhatsAppService::pasangRem('Dihentikan manual oleh '.auth()->user()->name.'.');
+        AuditLog::catat('wa_rem_pasang');
+        Flux::toast(variant: 'success', text: 'Pengiriman WhatsApp dihentikan. Pesan antre ditahan.');
+    }
+
+    public function lanjutkanPengiriman(WhatsAppService $wa): void
+    {
+        [$ulang, $kedaluwarsa] = $wa->lepasRem();
+        AuditLog::catat('wa_rem_lepas', null, ['diantrekan' => $ulang, 'kedaluwarsa' => $kedaluwarsa]);
+        Flux::toast(variant: 'success', text: "Pengiriman dilanjutkan: {$ulang} pesan diantrekan ulang bertahap".($kedaluwarsa ? ", {$kedaluwarsa} kedaluwarsa tidak dikirim." : '.'));
     }
 
     public function simpan(): void
@@ -216,8 +252,8 @@ new #[Title('WhatsApp Gateway')] class extends Component {
     public function ulangi(int $id): void
     {
         $pesan = WhatsappPesan::findOrFail($id);
-        $pesan->update(['status' => 'antre', 'galat' => null]);
-        KirimWhatsApp::dispatch($pesan->id);
+        $pesan->update(['status' => 'antre', 'galat' => null, 'created_at' => now()]); // tidak dianggap kedaluwarsa
+        app(WhatsAppService::class)->jadwalkan($pesan);
     }
 
     public function with(): array
@@ -229,6 +265,9 @@ new #[Title('WhatsApp Gateway')] class extends Component {
             'terkonfigurasi' => WhatsAppService::terkonfigurasi(),
             'sumberKey' => filled(Pengaturan::get('wa.api_key')) ? 'tersimpan' : (config('services.wa_gateway.key') ? 'env' : null),
             'koneksi' => WhatsAppService::koneksi(),
+            'rem' => WhatsAppService::rem(),
+            'selesai' => WhatsAppService::perkiraanSelesai(),
+            'terkirimSejam' => WhatsappPesan::where('status', 'terkirim')->where('terkirim_at', '>=', now()->subHour())->count(),
         ];
     }
 }; ?>
@@ -271,6 +310,35 @@ new #[Title('WhatsApp Gateway')] class extends Component {
                 @endif
             </section>
 
+            @if ($rem)
+                <section class="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4" data-test="wa-rem">
+                    <flux:icon name="hand-raised" class="size-8 shrink-0 text-red-700" />
+                    <div class="min-w-0 flex-1">
+                        <div class="text-base font-bold text-red-700">Pengiriman WhatsApp dihentikan (rem darurat)</div>
+                        <div class="text-xs text-red-700">{{ $rem['alasan'] }} · sejak {{ \Illuminate\Support\Carbon::parse($rem['sejak'])->format('d/m H.i') }}</div>
+                        <div class="mt-1 text-xs text-muted">Pesan baru dicatat "ditahan". Saat dilanjutkan, pesan ditahan ≤ {{ \App\Services\WhatsAppService::KEDALUWARSA_JAM }} jam dikirim ulang bertahap; yang lebih lama dilewati.</div>
+                    </div>
+                    <button type="button" wire:click="lanjutkanPengiriman" wire:confirm="Lanjutkan pengiriman WhatsApp? Pastikan perangkat terhubung dan nomor tidak sedang diblokir." class="b-btn-primary min-h-9 px-3 text-xs">Lanjutkan pengiriman</button>
+                </section>
+            @endif
+
+            <form wire:submit="simpanPengaman" class="b-card grid gap-3 sm:grid-cols-3" data-test="wa-pengaman">
+                <div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
+                    <h2 class="b-h2">Pengaman anti-blokir</h2>
+                    <span class="text-xs text-muted">{{ $terkirimSejam }} / {{ $batasJam }} terkirim sejam terakhir @if ($selesai && $selesai->isFuture()) · antrean selesai ± {{ $selesai->format('H.i') }} @endif</span>
+                </div>
+                <p class="text-xs text-muted sm:col-span-3">Pesan dikirim satu per satu dengan jeda acak dan disapa personal (nama, jabatan, tanggal) agar tidak dianggap spam oleh WhatsApp. Contoh: 90 pengingat dengan jeda 8–20 detik tersebar ± 20 menit. Bila gateway gagal {{ \App\Services\WhatsAppService::REM_GAGAL_BERUNTUN }}× beruntun, pengiriman berhenti otomatis. OTP masuk & lupa kata sandi tetap dikirim langsung.</p>
+                <div><label class="b-label" for="jedaMin">Jeda minimum (detik)</label><input id="jedaMin" type="number" wire:model="jedaMin" class="b-input" min="3">@error('jedaMin')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror</div>
+                <div><label class="b-label" for="jedaMaks">Jeda maksimum (detik)</label><input id="jedaMaks" type="number" wire:model="jedaMaks" class="b-input">@error('jedaMaks')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror</div>
+                <div><label class="b-label" for="batasJam">Maks. pesan per jam</label><input id="batasJam" type="number" wire:model="batasJam" class="b-input" min="10">@error('batasJam')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror</div>
+                <div class="flex flex-wrap gap-2 sm:col-span-3">
+                    <button class="b-btn-navy">Simpan pengaman</button>
+                    @unless ($rem)
+                        <button type="button" wire:click="hentikanPengiriman" wire:confirm="Hentikan semua pengiriman WhatsApp sekarang? Pesan yang antre akan ditahan sampai dilanjutkan." class="b-btn-outline">Hentikan pengiriman</button>
+                    @endunless
+                </div>
+            </form>
+
             <form wire:submit="simpan" class="b-card grid gap-3 sm:grid-cols-2">
                 <div class="flex items-center justify-between sm:col-span-2">
                     <h2 class="b-h2">WhatsApp API (WA Gateway)</h2>
@@ -309,7 +377,7 @@ new #[Title('WhatsApp Gateway')] class extends Component {
             <section class="b-card flex flex-col gap-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="b-h2">Log pengiriman</h2>
-                    <span class="text-xs text-muted">Hari ini: {{ $statistik['terkirim'] ?? 0 }} terkirim · {{ $statistik['antre'] ?? 0 }} antre · {{ $statistik['gagal'] ?? 0 }} gagal · {{ $statistik['dilewati'] ?? 0 }} tidak dikirim</span>
+                    <span class="text-xs text-muted">Hari ini: {{ $statistik['terkirim'] ?? 0 }} terkirim · {{ $statistik['antre'] ?? 0 }} antre · {{ $statistik['gagal'] ?? 0 }} gagal · {{ $statistik['ditahan'] ?? 0 }} ditahan · {{ $statistik['dilewati'] ?? 0 }} tidak dikirim</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="b-table min-w-[640px]">
@@ -320,8 +388,8 @@ new #[Title('WhatsApp Gateway')] class extends Component {
                                     <td class="text-xs whitespace-nowrap text-muted">{{ $m->created_at->format('d/m H.i') }}</td>
                                     <td class="text-xs">{{ $m->user?->name ?? '—' }}<div class="font-mono text-muted">{{ $m->tujuan }}</div></td>
                                     <td class="max-w-sm text-xs whitespace-pre-line">{{ str($m->teks)->limit(140) }}@if ($m->galat)<div class="mt-1 text-red-700">{{ $m->galat }}</div>@endif</td>
-                                    <td><x-brief.status :tone="$m->statusTone()">{{ $m->statusLabel() }}</x-brief.status><div class="text-[10px] text-muted">{{ $m->percobaan }}x</div></td>
-                                    <td class="text-right">@if ($m->status === 'gagal')<button type="button" wire:click="ulangi({{ $m->id }})" class="b-btn-outline min-h-8 px-2.5 text-xs">Ulangi</button>@endif</td>
+                                    <td><x-brief.status :tone="$m->statusTone()">{{ $m->statusLabel() }}</x-brief.status><div class="text-[10px] text-muted">{{ $m->percobaan }}x @if ($m->status === 'antre' && $m->jadwal_at) · jadwal {{ $m->jadwal_at->format('H.i.s') }}@endif</div></td>
+                                    <td class="text-right">@if (in_array($m->status, ['gagal', 'ditahan'], true) && ! $rem)<button type="button" wire:click="ulangi({{ $m->id }})" class="b-btn-outline min-h-8 px-2.5 text-xs">Ulangi</button>@endif</td>
                                 </tr>
                             @empty
                                 <tr><td colspan="5" class="py-6 text-center text-xs text-muted">Belum ada pesan.</td></tr>
